@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>The Angel Hernandez Experience — Pro Umpire Simulator</title>
-    <script type="module" crossorigin src="./assets/index-CbFRKlBi.js"></script>
+    <script type="module" crossorigin src="./assets/index-CJP8ejoo.js"></script>
     <link rel="stylesheet" crossorigin href="./assets/index-vkFpkkuP.css">
   </head>
   <body>
@@ -34,7 +34,7 @@
             <span class="coin-slot-slit"></span>
           </div>
           <span class="insert-coin-label">INSERT COIN</span>
-          <span class="insert-coin-sub">PRESS COIN TO START • 30 PITCHES</span>
+          <span class="insert-coin-sub">PRESS COIN TO START • 20 PITCHES</span>
         </button>
       </div>
 
@@ -75,6 +75,7 @@
       </div>
     </section>
 
+    <audio id="ambient-crowd" src="./assets/ambient-ballpark.mp3" loop preload="auto" playsinline></audio>
     <canvas id="gameCanvas"></canvas>
 
     <!-- TOP-LEFT BROADCAST CONTROL BAR -->
@@ -135,7 +136,7 @@
       <div class="pitch-progress-row">
         <div class="pitch-progress-head">
           <span class="micro-label">GAME PROGRESS</span>
-          <span id="hud-pitch-progress" class="pitch-progress-label tabular">PITCH 0 / 30</span>
+          <span id="hud-pitch-progress" class="pitch-progress-label tabular">PITCH 0 / 20</span>
         </div>
         <div class="pitch-progress-track">
           <div id="hud-pitch-bar" class="pitch-progress-fill"></div>
@@ -319,18 +320,18 @@
       </div>
     </div>
 
-    <!-- 30-PITCH FINAL REPORT & GLOBAL LEADERBOARD MODAL -->
+    <!-- 20-PITCH FINAL REPORT & GLOBAL LEADERBOARD MODAL -->
     <div id="leaderboard-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="lb-title">
       <div class="modal-panel lb-modal-panel glass-panel">
         <div class="modal-head">
           <div>
-            <div id="lb-eyebrow" class="micro-label text-gold">30-PITCH UMPIRE CHALLENGE</div>
+            <div id="lb-eyebrow" class="micro-label text-gold">20-PITCH UMPIRE CHALLENGE</div>
             <h2 id="lb-title" class="modal-title">Global Leaderboard</h2>
           </div>
           <button id="btn-close-leaderboard" class="pill-btn">Close [Esc]</button>
         </div>
 
-        <!-- Post-Game Summary & MLB/Angel Comparison (visible when 30 pitches completed) -->
+        <!-- Post-Game Summary & MLB/Angel Comparison (visible when 20 pitches completed) -->
         <div id="lb-summary-section" class="lb-summary-section hidden">
           <div class="lb-verdict-banner">
             <div id="lb-verdict-title" class="lb-verdict-title">BIG-LEAGUE CALIBER BLUE!</div>
@@ -341,7 +342,7 @@
             <div class="compare-card compare-you">
               <div class="micro-label">YOUR FINAL SCORE</div>
               <div id="cmp-you-pct" class="cmp-big text-sky tabular">—</div>
-              <div id="cmp-you-sub" class="cmp-sub tabular">0 / 30 correct</div>
+              <div id="cmp-you-sub" class="cmp-sub tabular">0 / 20 correct</div>
               <div class="cmp-bar-track"><div id="cmp-bar-you" class="cmp-bar-fill cmp-fill-you"></div></div>
             </div>
 
@@ -384,7 +385,7 @@
         <!-- Global Leaderboard Table -->
         <div class="lb-table-section">
           <div class="lb-table-header">
-            <span class="micro-label text-sky">ALL-TIME TOP UMPIRES (30 PITCHES)</span>
+            <span class="micro-label text-sky">ALL-TIME TOP UMPIRES (20 PITCHES)</span>
             <span id="lb-source-badge" class="lb-source-badge">LOADING...</span>
           </div>
           <div class="lb-table-wrap">
@@ -409,7 +410,7 @@
         <div class="lb-footer-actions">
           <button id="btn-lb-scorecard" class="pill-btn text-sky">View Zone Scorecard</button>
           <button id="btn-play-again" class="action-btn btn-throw btn-sm">
-            <span>NEW 30-PITCH GAME</span>
+            <span>NEW 20-PITCH GAME</span>
           </button>
         </div>
       </div>
