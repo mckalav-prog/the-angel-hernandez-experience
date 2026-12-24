@@ -4,19 +4,46 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>The Angel Hernandez Experience — Pro Umpire Simulator</title>
-    <script type="module" crossorigin src="./assets/index-BJTPAjYN.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-BYOfrK6G.css">
+    <script type="module" crossorigin src="./assets/index-CbFRKlBi.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-vkFpkkuP.css">
   </head>
   <body>
-    <!-- RETRO 16-BIT PIXELATED SPLASH SCREEN -->
+    <!-- RETRO 16-BIT PIXELATED ARCADE COIN GATE & SPLASH INTRO -->
     <section id="splash-screen" class="splash-screen" aria-label="Game Intro Splash Screen">
-      <audio id="splash-bgm" src="./assets/splash-funk.mp3" autoplay loop preload="auto" playsinline></audio>
+      <audio id="splash-bgm" src="./assets/splash-funk.mp3" loop preload="auto" playsinline></audio>
       <div class="splash-crt-scanlines" aria-hidden="true"></div>
-      <div class="splash-top-controls">
+
+      <!-- STAGE 1: INSERT COIN GATE (ensures 100% guaranteed music on every device) -->
+      <div id="coin-gate" class="coin-gate">
+        <div class="coin-cabinet-header">
+          <span class="coin-tag">★ 1994 ARCADE EDITION ★</span>
+          <span id="coin-credit" class="coin-credit">CREDIT 00</span>
+        </div>
+
+        <div class="coin-title-mini">THE ANGEL HERNANDEZ EXPERIENCE</div>
+
+        <button id="btn-insert-coin" class="insert-coin-btn" type="button" aria-label="Insert Coin to Start">
+          <div class="coin-img-wrap">
+            <img
+              src="./assets/arcade-coin.png"
+              alt="16-bit gold baseball arcade coin"
+              class="arcade-coin-img"
+            />
+          </div>
+          <div class="coin-slot" aria-hidden="true">
+            <span class="coin-slot-slit"></span>
+          </div>
+          <span class="insert-coin-label">INSERT COIN</span>
+          <span class="insert-coin-sub">PRESS COIN TO START • 30 PITCHES</span>
+        </button>
+      </div>
+
+      <!-- STAGE 2: RETRO PIXELATED SPLASH / INTRO SCREEN (5-SECOND LOADER + FUNKY MUSIC) -->
+      <div id="splash-top-controls" class="splash-top-controls hidden">
         <button id="btn-splash-skip" class="retro-chip-btn">SKIP &gt;&gt;</button>
       </div>
 
-      <div class="splash-inner">
+      <div id="splash-intro-stage" class="splash-inner hidden">
         <div class="splash-edition-tag">★ 16-BIT ARCADE UMPIRE SIMULATOR ★</div>
         <h1 class="splash-title">
           <span class="splash-title-sub">THE</span>
@@ -36,11 +63,7 @@
           <div class="splash-frame-corner br"></div>
         </div>
 
-        <button id="btn-splash-boot" class="splash-start-btn hidden" type="button">
-          ▶ INSERT COIN • TAP TO START
-        </button>
-
-        <div id="splash-loader-wrap" class="splash-loader-wrap hidden">
+        <div id="splash-loader-wrap" class="splash-loader-wrap">
           <div class="splash-loader-meta">
             <span id="splash-status" class="splash-status">CALIBRATING QUESTIONABLE STRIKE ZONE...</span>
             <span id="splash-pct" class="splash-pct tabular">0%</span>
@@ -49,10 +72,6 @@
             <div id="splash-bar-fill" class="splash-bar-fill"></div>
           </div>
         </div>
-
-        <button id="btn-splash-start" class="splash-start-btn hidden" type="button">
-          ▶ PRESS START • PLAY BALL!
-        </button>
       </div>
     </section>
 
