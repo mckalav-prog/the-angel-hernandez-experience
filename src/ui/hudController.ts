@@ -178,7 +178,7 @@ export class HudController {
       REPLAY: 'SLOW-MO REPLAY',
       HECKLE_SPOTLIGHT: 'CROWD ERUPTS!',
       EJECTING: 'EJECTION!',
-      GAME_OVER: 'FINAL (30 PITCHES)'
+      GAME_OVER: `FINAL (${MAX_PITCHES} PITCHES)`
     };
     this.phaseBadge.textContent = badgeMap[state.phase];
 
@@ -210,7 +210,7 @@ export class HudController {
 
     let bannerText: string;
     if (outcome.gameComplete) {
-      bannerText = `FINAL PITCH (30/30) • ${outcome.isCorrect ? 'CORRECT' : `MISSED (TRUE ${trueLabel})`}`;
+      bannerText = `FINAL PITCH (${MAX_PITCHES}/${MAX_PITCHES}) • ${outcome.isCorrect ? 'CORRECT' : `MISSED (TRUE ${trueLabel})`}`;
     } else if (outcome.isStrikeout) {
       bannerText = outcome.isCorrect
         ? 'STRIKE THREE! PUNCHED HIM OUT!'
@@ -287,7 +287,7 @@ export class HudController {
     this.leaderboardModal.classList.remove('hidden');
 
     if (showFinalSummary && state.gameComplete) {
-      this.lbEyebrow.textContent = '30-PITCH GAME COMPLETE • FINAL REPORT';
+      this.lbEyebrow.textContent = `${MAX_PITCHES}-PITCH GAME COMPLETE • FINAL REPORT`;
       this.lbTitle.textContent = 'Final Score & Global Leaderboard';
       this.lbSummarySection.classList.remove('hidden');
 
@@ -327,7 +327,7 @@ export class HudController {
         this.btnLbSubmit.textContent = 'SAVED ✓';
       }
     } else {
-      this.lbEyebrow.textContent = 'ALL-TIME 30-PITCH RANKINGS';
+      this.lbEyebrow.textContent = `ALL-TIME ${MAX_PITCHES}-PITCH RANKINGS`;
       this.lbTitle.textContent = 'Global Leaderboard';
       this.lbSummarySection.classList.add('hidden');
     }
@@ -357,7 +357,7 @@ export class HudController {
 
     if (entries.length === 0) {
       this.lbTbody.innerHTML =
-        '<tr><td colspan="6" class="lb-empty">No 30-pitch scores yet — complete a game to claim #1!</td></tr>';
+        `<tr><td colspan="6" class="lb-empty">No ${MAX_PITCHES}-pitch scores yet — complete a game to claim #1!</td></tr>`;
       return;
     }
 

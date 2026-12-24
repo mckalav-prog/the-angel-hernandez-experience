@@ -1,7 +1,8 @@
 import { getStore } from '@netlify/blobs';
 
 const STORE_NAME = 'angel-hernandez-leaderboard';
-const KEY_NAME = 'entries-v1';
+const KEY_NAME = 'entries-20p-v1';
+const GAME_PITCH_COUNT = 20;
 const MAX_ENTRIES = 200;
 
 const CORS_HEADERS = {
@@ -69,12 +70,12 @@ export default async (req) => {
       const correctCalls = Math.round(Number(body?.correctCalls));
       if (
         !Number.isFinite(totalCalls) ||
-        totalCalls !== 30 ||
+        totalCalls !== GAME_PITCH_COUNT ||
         !Number.isFinite(correctCalls) ||
         correctCalls < 0 ||
         correctCalls > totalCalls
       ) {
-        return new Response(JSON.stringify({ error: 'Valid 30-pitch score is required.' }), {
+        return new Response(JSON.stringify({ error: `Valid ${GAME_PITCH_COUNT}-pitch score is required.` }), {
           status: 400,
           headers: CORS_HEADERS
         });
@@ -85,8 +86,8 @@ export default async (req) => {
         body?.borderlinePct === null || body?.borderlinePct === undefined
           ? null
           : Math.max(0, Math.min(100, Math.round(Number(body.borderlinePct))));
-      const bestStreak = Math.max(0, Math.min(30, Math.round(Number(body?.bestStreak) || 0)));
-      const ejections = Math.max(0, Math.min(30, Math.round(Number(body?.ejections) || 0)));
+      const bestStreak = Math.max(0, Math.min(GAME_PITCH_COUNT, Math.round(Number(body?.bestStreak) || 0)));
+      const ejections = Math.max(0, Math.min(GAME_PITCH_COUNT, Math.round(Number(body?.ejections) || 0)));
 
       const entry = {
         id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,

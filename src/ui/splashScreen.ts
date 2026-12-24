@@ -8,7 +8,7 @@ const LOADING_MESSAGES: ReadonlyArray<{ at: number; text: string }> = [
   { at: 38, text: 'EXPANDING OUTSIDE CORNER BY 6 INCHES...' },
   { at: 58, text: 'WARMING UP SECTION 104 HECKLERS...' },
   { at: 78, text: 'LOADING 100% CONFIDENT WRONG CALLS...' },
-  { at: 100, text: 'READY FOR 30 PITCHES — RING \'EM UP, BLUE!' }
+  { at: 100, text: 'READY FOR 20 PITCHES — RING \'EM UP, BLUE!' }
 ];
 
 export class SplashScreenController {

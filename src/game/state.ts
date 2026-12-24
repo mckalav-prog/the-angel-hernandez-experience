@@ -8,7 +8,7 @@ import type {
 } from '../types';
 import { SCENE_CALIBRATIONS } from './calibration';
 
-export const MAX_PITCHES = 30;
+export const MAX_PITCHES = 20;
 export const MLB_AVERAGE_PCT = 94.0;
 export const ANGEL_HERNANDEZ_PCT = 91.0;
 

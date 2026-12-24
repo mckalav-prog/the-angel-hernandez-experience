@@ -143,38 +143,45 @@ describe('Umpire game state machine', () => {
     expect(metrics.grade).toBe('A+');
   });
 
-  it('ends the game at 30 pitches and compares accurately against MLB (94.0%) and Angel (91.0%)', () => {
+  it('ends the game at 20 pitches and compares accurately against MLB (94.0%) and Angel (91.0%)', () => {
     const state = createInitialState();
 
-    // Call 28 correct, 2 wrong (non-consecutive so no meltdown) => 93.3%
+    // Call 19 correct, 1 wrong => 95.0% (beats MLB 94.0% and Angel 91.0%)
     for (let i = 0; i < MAX_PITCHES; i++) {
       state.pitch = generateStatcastPitch('R', 'R');
       state.phase = 'AWAITING_CALL';
-      const shouldMiss = i === 5 || i === 18;
+      const shouldMiss = i === 7;
       const call = shouldMiss ? !state.pitch.isStrike : state.pitch.isStrike;
       const res = applyUmpireCall(state, call);
       expect(res?.gameComplete).toBe(i === MAX_PITCHES - 1);
     }
 
-    expect(state.totalCalls).toBe(30);
-    expect(state.correctCalls).toBe(28);
+    expect(MAX_PITCHES).toBe(20);
+    expect(state.totalCalls).toBe(20);
+    expect(state.correctCalls).toBe(19);
     expect(state.gameComplete).toBe(true);
     expect(state.phase).toBe('GAME_OVER');
 
-    // Pitch #31 cannot be called once game is complete
+    // Pitch #21 cannot be called once game is complete
     state.pitch = generateStatcastPitch('R', 'R');
     state.phase = 'AWAITING_CALL';
     expect(applyUmpireCall(state, true)).toBeNull();
 
     const metrics = computeScorecardMetrics(state);
-    expect(metrics.overallPct).toBe(93.3);
+    expect(metrics.overallPct).toBe(95.0);
 
     const cmp = computeBenchmarkComparison(metrics.overallPct!);
     expect(MLB_AVERAGE_PCT).toBe(94.0);
     expect(ANGEL_HERNANDEZ_PCT).toBe(91.0);
-    expect(cmp.beatMlb).toBe(false);
+    expect(cmp.beatMlb).toBe(true);
     expect(cmp.beatAngel).toBe(true);
-    expect(cmp.deltaVsMlb).toBe(-0.7);
-    expect(cmp.deltaVsAngel).toBe(2.3);
+    expect(cmp.deltaVsMlb).toBe(1.0);
+    expect(cmp.deltaVsAngel).toBe(4.0);
+
+    // 18/20 = 90.0% => below Angel Hernandez (91.0%)
+    const angelCmp = computeBenchmarkComparison(90.0);
+    expect(angelCmp.beatMlb).toBe(false);
+    expect(angelCmp.beatAngel).toBe(false);
+    expect(angelCmp.deltaVsAngel).toBe(-1.0);
   });
 });
