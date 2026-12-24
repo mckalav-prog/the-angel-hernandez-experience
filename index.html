@@ -4,8 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>The Angel Hernandez Experience — Pro Umpire Simulator</title>
-    <script type="module" crossorigin src="./assets/index-BDqZAiO2.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-2uCS_WKP.css">
+    <script type="module" crossorigin src="./assets/index-6sVrb7ML.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-5ooh1ZmE.css">
   </head>
   <body>
     <!-- RETRO 16-BIT PIXELATED SPLASH SCREEN -->
@@ -36,9 +36,9 @@
           <div class="splash-frame-corner br"></div>
         </div>
 
-        <div id="splash-audio-prompt" class="splash-audio-prompt hidden">
-          ♪ CLICK OR PRESS ANY KEY FOR FUNKY 16-BIT SOUNDTRACK ♪
-        </div>
+        <button id="splash-audio-prompt" class="splash-audio-prompt hidden" type="button">
+          🔊 CLICK OR PRESS ANY KEY FOR FUNKY 16-BIT MUSIC!
+        </button>
 
         <div class="splash-loader-wrap">
           <div class="splash-loader-meta">
@@ -73,6 +73,7 @@
         <button id="btn-mask" class="pill-btn" title="Toggle umpire mask frame [M]">Mask: ON</button>
         <button id="btn-voice" class="pill-btn text-sky" title="Toggle voiced umpire & crowd hecklers [V]">Voice: ON</button>
         <button id="btn-scorecard" class="pill-btn text-sky" title="Open Umpire Scorecard [C]">Scorecard</button>
+        <button id="btn-leaderboard" class="pill-btn text-gold" title="Open Global Leaderboard [L]">Leaderboard</button>
         <button id="btn-mute" class="pill-btn icon-btn" title="Mute / Unmute all audio" aria-label="Toggle audio">
           <svg id="icon-sound-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M11 5L6 9H2v6h4l5 4V5z" />
@@ -109,6 +110,16 @@
             <span class="micro-label">O</span>
             <div id="hud-outs" class="dots"></div>
           </div>
+        </div>
+      </div>
+
+      <div class="pitch-progress-row">
+        <div class="pitch-progress-head">
+          <span class="micro-label">GAME PROGRESS</span>
+          <span id="hud-pitch-progress" class="pitch-progress-label tabular">PITCH 0 / 30</span>
+        </div>
+        <div class="pitch-progress-track">
+          <div id="hud-pitch-bar" class="pitch-progress-fill"></div>
         </div>
       </div>
 
@@ -285,6 +296,102 @@
               <div class="sc-row"><span>Crowd Meltdowns / Ejections</span><strong id="sc-ejections" class="text-rose tabular">0 / 0</strong></div>
             </div>
           </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 30-PITCH FINAL REPORT & GLOBAL LEADERBOARD MODAL -->
+    <div id="leaderboard-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="lb-title">
+      <div class="modal-panel lb-modal-panel glass-panel">
+        <div class="modal-head">
+          <div>
+            <div id="lb-eyebrow" class="micro-label text-gold">30-PITCH UMPIRE CHALLENGE</div>
+            <h2 id="lb-title" class="modal-title">Global Leaderboard</h2>
+          </div>
+          <button id="btn-close-leaderboard" class="pill-btn">Close [Esc]</button>
+        </div>
+
+        <!-- Post-Game Summary & MLB/Angel Comparison (visible when 30 pitches completed) -->
+        <div id="lb-summary-section" class="lb-summary-section hidden">
+          <div class="lb-verdict-banner">
+            <div id="lb-verdict-title" class="lb-verdict-title">BIG-LEAGUE CALIBER BLUE!</div>
+            <div id="lb-verdict-copy" class="lb-verdict-copy">—</div>
+          </div>
+
+          <div class="lb-compare-grid">
+            <div class="compare-card compare-you">
+              <div class="micro-label">YOUR FINAL SCORE</div>
+              <div id="cmp-you-pct" class="cmp-big text-sky tabular">—</div>
+              <div id="cmp-you-sub" class="cmp-sub tabular">0 / 30 correct</div>
+              <div class="cmp-bar-track"><div id="cmp-bar-you" class="cmp-bar-fill cmp-fill-you"></div></div>
+            </div>
+
+            <div class="compare-card">
+              <div class="micro-label">MLB UMPIRE AVERAGE</div>
+              <div class="cmp-big text-emerald tabular">94.0%</div>
+              <div id="cmp-delta-mlb" class="cmp-delta tabular">—</div>
+              <div class="cmp-bar-track"><div class="cmp-bar-fill cmp-fill-mlb" style="width: 94%"></div></div>
+            </div>
+
+            <div class="compare-card">
+              <div class="micro-label">ANGEL HERNANDEZ AVG</div>
+              <div class="cmp-big text-gold tabular">91.0%</div>
+              <div id="cmp-delta-angel" class="cmp-delta tabular">—</div>
+              <div class="cmp-bar-track"><div class="cmp-bar-fill cmp-fill-angel" style="width: 91%"></div></div>
+            </div>
+          </div>
+
+          <!-- Save Score Form -->
+          <form id="lb-submit-form" class="lb-submit-form">
+            <label for="lb-name-input" class="lb-form-label">ENTER YOUR NAME TO SAVE TO THE PERMANENT LEADERBOARD</label>
+            <div class="lb-input-row">
+              <input
+                id="lb-name-input"
+                type="text"
+                maxlength="24"
+                required
+                placeholder="Your name or nickname..."
+                autocomplete="nickname"
+                class="lb-name-input"
+              />
+              <button id="btn-lb-submit" type="submit" class="action-btn btn-ball btn-sm">
+                SAVE SCORE
+              </button>
+            </div>
+            <div id="lb-submit-status" class="lb-submit-status hidden"></div>
+          </form>
+        </div>
+
+        <!-- Global Leaderboard Table -->
+        <div class="lb-table-section">
+          <div class="lb-table-header">
+            <span class="micro-label text-sky">ALL-TIME TOP UMPIRES (30 PITCHES)</span>
+            <span id="lb-source-badge" class="lb-source-badge">LOADING...</span>
+          </div>
+          <div class="lb-table-wrap">
+            <table class="lb-table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>UMPIRE</th>
+                  <th class="align-right">ACCURACY</th>
+                  <th class="align-right">SCORE</th>
+                  <th class="align-right">SHADOW</th>
+                  <th class="align-right">STREAK</th>
+                </tr>
+              </thead>
+              <tbody id="lb-tbody">
+                <tr><td colspan="6" class="lb-empty">Loading global scores...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="lb-footer-actions">
+          <button id="btn-lb-scorecard" class="pill-btn text-sky">View Zone Scorecard</button>
+          <button id="btn-play-again" class="action-btn btn-throw btn-sm">
+            <span>NEW 30-PITCH GAME</span>
+          </button>
         </div>
       </div>
     </div>
