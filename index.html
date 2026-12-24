@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>The Angel Hernandez Experience — Pro Umpire Simulator</title>
+  </head>
+  <body>
+    <!-- RETRO 16-BIT PIXELATED SPLASH SCREEN -->
+    <section id="splash-screen" class="splash-screen" aria-label="Game Intro Splash Screen">
+      <div class="splash-crt-scanlines" aria-hidden="true"></div>
+      <div class="splash-top-controls">
+        <button id="btn-splash-music" class="retro-chip-btn">♪ MUSIC: ON</button>
+        <button id="btn-splash-skip" class="retro-chip-btn">SKIP &gt;&gt;</button>
+      </div>
+
+      <div class="splash-inner">
+        <div class="splash-edition-tag">★ 16-BIT ARCADE UMPIRE SIMULATOR ★</div>
+        <h1 class="splash-title">
+          <span class="splash-title-sub">THE</span>
+          <span class="splash-title-main">ANGEL HERNANDEZ</span>
+          <span class="splash-title-exp">EXPERIENCE</span>
+        </h1>
+
+        <div class="splash-frame">
+          <img
+            src="./assets/splash-retro.png"
+            alt="Retro pixelated umpire squinting intently on the diamond"
+            class="splash-pixel-img"
+          />
+          <div class="splash-frame-corner tl"></div>
+          <div class="splash-frame-corner tr"></div>
+          <div class="splash-frame-corner bl"></div>
+          <div class="splash-frame-corner br"></div>
+        </div>
+
+        <div id="splash-audio-prompt" class="splash-audio-prompt hidden">
+          ♪ CLICK OR PRESS ANY KEY FOR FUNKY 16-BIT SOUNDTRACK ♪
+        </div>
+
+        <div class="splash-loader-wrap">
+          <div class="splash-loader-meta">
+            <span id="splash-status" class="splash-status">CALIBRATING QUESTIONABLE STRIKE ZONE...</span>
+            <span id="splash-pct" class="splash-pct tabular">0%</span>
+          </div>
+          <div class="splash-bar-track">
+            <div id="splash-bar-fill" class="splash-bar-fill"></div>
+          </div>
+        </div>
+
+        <button id="btn-splash-start" class="splash-start-btn hidden">
+          ▶ PRESS START • PLAY BALL!
+        </button>
+      </div>
+    </section>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- TOP-LEFT BROADCAST CONTROL BAR -->
+    <header class="top-bar">
+      <div class="brand-pill glass-panel">
+        <span class="live-dot"></span>
+        <span class="brand-title">THE <span class="accent-gold">ANGEL HERNANDEZ</span> EXPERIENCE</span>
+        <span class="divider"></span>
+        <span id="phase-badge" class="phase-badge">PLAY BALL</span>
+      </div>
+
+      <div class="control-pills">
+        <button id="btn-speed" class="pill-btn text-gold" title="Toggle pitch velocity scale">100% MLB</button>
+        <button id="btn-zone-hint" class="pill-btn" title="Toggle faint corner ticks [Z]">Zone: PRO</button>
+        <button id="btn-mask" class="pill-btn" title="Toggle umpire mask frame [M]">Mask: ON</button>
+        <button id="btn-voice" class="pill-btn text-sky" title="Toggle voiced umpire & crowd hecklers [V]">Voice: ON</button>
+        <button id="btn-scorecard" class="pill-btn text-sky" title="Open Umpire Scorecard [C]">Scorecard</button>
+        <button id="btn-mute" class="pill-btn icon-btn" title="Mute / Unmute all audio" aria-label="Toggle audio">
+          <svg id="icon-sound-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M11 5L6 9H2v6h4l5 4V5z" />
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+          </svg>
+          <svg id="icon-sound-off" class="hidden text-rose" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M11 5L6 9H2v6h4l5 4V5z" />
+            <line x1="23" y1="9" x2="17" y2="15" />
+            <line x1="17" y1="9" x2="23" y2="15" />
+          </svg>
+        </button>
+        <button id="btn-reset" class="pill-btn" title="Reset session">Reset</button>
+      </div>
+    </header>
+
+    <!-- TOP-RIGHT BROADCAST SCOREBUG & ACCURACY HUD -->
+    <aside class="hud-panel glass-panel">
+      <div class="hud-row hud-header">
+        <div>
+          <div class="micro-label">INNING</div>
+          <div id="hud-inning" class="inning-val">TOP 1ST</div>
+        </div>
+        <div class="count-group">
+          <div class="count-col">
+            <span class="micro-label">B</span>
+            <div id="hud-balls" class="dots"></div>
+          </div>
+          <div class="count-col">
+            <span class="micro-label">S</span>
+            <div id="hud-strikes" class="dots"></div>
+          </div>
+          <div class="count-col">
+            <span class="micro-label">O</span>
+            <div id="hud-outs" class="dots"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="hud-metrics">
+        <div>
+          <div class="micro-label">ACCURACY</div>
+          <div id="hud-acc" class="metric-big text-sky tabular">—</div>
+          <div id="hud-calls" class="metric-sub tabular">0 / 0 calls</div>
+        </div>
+        <div>
+          <div class="micro-label">SHADOW ZONE</div>
+          <div id="hud-border-acc" class="metric-med text-gold tabular">—</div>
+          <div class="metric-sub">borderline</div>
+        </div>
+        <div class="align-right">
+          <div class="micro-label">STREAK</div>
+          <div id="hud-streak" class="metric-med text-emerald tabular">0</div>
+          <div id="hud-best" class="metric-sub tabular">best 0</div>
+        </div>
+      </div>
+
+      <div class="hud-row hud-footer">
+        <div class="min-w-0">
+          <div class="micro-label">MATCHUP / LAST PITCH</div>
+          <div id="hud-last-pitch" class="last-pitch truncate">RHP vs RHB • Ready</div>
+        </div>
+        <div class="align-right shrink-0">
+          <div class="micro-label">CROWD MOOD</div>
+          <div id="hud-mood-badge" class="mood-badge mood-calm">CALM</div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- CENTER-TOP VERDICT & CALLOUT BANNER -->
+    <div id="verdict-banner" class="verdict-banner hidden"></div>
+
+    <!-- FLOATING CROWD HECKLE TOASTS (NON-BLOCKING & ESCALATING) -->
+    <div id="heckle-feed" class="heckle-feed" aria-live="polite"></div>
+
+    <!-- POST-PITCH VERDICT & UNIFORM MINI TRUE-ZONE CARD -->
+    <section id="verdict-card" class="verdict-card glass-panel hidden">
+      <div class="vc-top">
+        <span id="vc-status" class="vc-status text-emerald">CORRECT CALL</span>
+        <span id="vc-edge" class="vc-edge tabular">—</span>
+      </div>
+
+      <div class="vc-calls">
+        <div>
+          <div class="micro-label">YOUR CALL</div>
+          <div id="vc-your" class="vc-call-val">—</div>
+        </div>
+        <div class="align-right">
+          <div class="micro-label">STATCAST TRUE</div>
+          <div id="vc-true" class="vc-call-val">—</div>
+        </div>
+      </div>
+
+      <div class="vc-zone-box">
+        <div class="vc-zone-meta">
+          <span id="vc-pitch-name" class="text-sky truncate">—</span>
+          <span id="vc-telemetry" class="tabular shrink-0">—</span>
+        </div>
+        <div class="mini-zone-wrap">
+          <canvas id="miniZoneCanvas"></canvas>
+        </div>
+      </div>
+
+      <button id="btn-replay" class="pill-btn replay-btn">
+        <span>SLOW-MO REPLAY (25%)</span>
+        <kbd>R</kbd>
+      </button>
+    </section>
+
+    <!-- BOTTOM-CENTER ACTION DOCK -->
+    <div class="action-dock">
+      <button id="btn-throw" class="action-btn btn-throw">
+        <span>PITCH</span>
+        <kbd>Space</kbd>
+      </button>
+      <button id="btn-ball" class="action-btn btn-ball hidden">
+        <span>BALL</span>
+        <kbd>B</kbd>
+      </button>
+      <button id="btn-strike" class="action-btn btn-strike hidden">
+        <span>STRIKE</span>
+        <kbd>S</kbd>
+      </button>
+    </div>
+
+    <!-- 2-MISSES-IN-A-ROW CROWD HECKLE & INSULT SPOTLIGHT OVERLAY -->
+    <div id="heckle-overlay" class="heckle-overlay hidden">
+      <div class="heckle-card">
+        <div class="heckle-photo-wrap">
+          <img id="heckle-photo" src="./assets/crowd-heckle.jpg" alt="Furious baseball fans heckling behind home plate" />
+          <div class="heckle-photo-badge">SECTION 104 • BEHIND HOME PLATE</div>
+          <div class="heckle-miss-pill">2 MISSED CALLS IN A ROW</div>
+        </div>
+        <div class="heckle-body">
+          <div class="heckle-header">THE CROWD IS LIVID!</div>
+          <blockquote id="heckle-quote-main" class="heckle-quote">
+            "GET SOME GLASSES, BLUE! MY DOG HAS A BETTER STRIKE ZONE!"
+          </blockquote>
+          <div id="heckle-quotes-extra" class="heckle-subquotes"></div>
+          <div class="heckle-actions">
+            <button id="btn-ignore-crowd" class="action-btn btn-throw btn-sm">
+              <span>Brush It Off &amp; Play On</span>
+              <kbd>Space</kbd>
+            </button>
+            <button id="btn-eject-fan" class="action-btn btn-eject btn-sm">
+              <span>Toss the Heckler!</span>
+              <kbd>E</kbd>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- EJECTION STAMP OVERLAY -->
+    <div id="ejection-overlay" class="ejection-overlay hidden">
+      <div class="eject-stamp">
+        <div class="eject-title">YOU'RE OUTTA HERE!</div>
+        <div class="eject-sub">HECKLER ESCORTED OUT • STADIUM ERUPTS</div>
+      </div>
+    </div>
+
+    <!-- @UMPSCORECARDS MODAL -->
+    <div id="scorecard-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="sc-title">
+      <div class="modal-panel glass-panel">
+        <div class="modal-head">
+          <div>
+            <div class="micro-label text-sky">POST-GAME STATCAST REPORT</div>
+            <h2 id="sc-title" class="modal-title">Umpire Scorecard</h2>
+          </div>
+          <button id="btn-close-scorecard" class="pill-btn">Close [Esc]</button>
+        </div>
+
+        <div class="modal-grid">
+          <div class="sc-chart-card">
+            <div class="sc-canvas-wrap">
+              <canvas id="scorecardCanvas"></canvas>
+            </div>
+            <div class="sc-legend">
+              <span><i class="dot-legend dot-correct"></i>Correct</span>
+              <span><i class="dot-legend dot-miss"></i>Missed</span>
+              <span><i class="dot-legend dot-strike-ring"></i>Called Strike</span>
+            </div>
+          </div>
+
+          <div class="sc-stats">
+            <div class="sc-kpi-grid">
+              <div class="kpi-box">
+                <div class="micro-label">OVERALL ACCURACY</div>
+                <div id="sc-overall" class="kpi-val text-sky tabular">—</div>
+              </div>
+              <div class="kpi-box">
+                <div class="micro-label">UMPIRE GRADE</div>
+                <div id="sc-grade" class="kpi-val text-gold">—</div>
+              </div>
+              <div class="kpi-box">
+                <div class="micro-label">TRUE STRIKE ACC</div>
+                <div id="sc-strike-acc" class="kpi-val-sm text-rose tabular">—</div>
+              </div>
+              <div class="kpi-box">
+                <div class="micro-label">TRUE BALL ACC</div>
+                <div id="sc-ball-acc" class="kpi-val-sm text-emerald tabular">—</div>
+              </div>
+            </div>
+
+            <div class="sc-rows">
+              <div class="sc-row"><span>Total Pitches Called</span><strong id="sc-total" class="tabular">0</strong></div>
+              <div class="sc-row"><span>Shadow-Zone (Borderline) Acc</span><strong id="sc-border" class="text-gold tabular">—</strong></div>
+              <div class="sc-row"><span>Called Strike Accuracy</span><strong id="sc-called-strike" class="tabular">—</strong></div>
+              <div class="sc-row"><span>Best Streak</span><strong id="sc-best-streak" class="text-emerald tabular">0</strong></div>
+              <div class="sc-row"><span>Crowd Meltdowns / Ejections</span><strong id="sc-ejections" class="text-rose tabular">0 / 0</strong></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
