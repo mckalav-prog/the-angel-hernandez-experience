@@ -160,7 +160,8 @@ export class StadiumRenderer {
     const img = this.sceneImages[cal.id];
     const iw = this.sceneLoaded[cal.id] ? img.naturalWidth : 1344;
     const ih = this.sceneLoaded[cal.id] ? img.naturalHeight : 756;
-    this.coverRect = computeCoverRect(this.width, this.height, iw, ih);
+    const plateCenterNx = (cal.plateFrontLeft.nx + cal.plateFrontRight.nx) * 0.5;
+    this.coverRect = computeCoverRect(this.width, this.height, iw, ih, plateCenterNx);
   }
 
   private snapMittToRest(cal: SceneCalibration): void {

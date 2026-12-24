@@ -5,7 +5,8 @@ export function computeCoverRect(
   viewW: number,
   viewH: number,
   imgW: number,
-  imgH: number
+  imgH: number,
+  anchorNx = 0.5
 ): CoverRect {
   if (!imgW || !imgH) {
     return { x: 0, y: 0, w: viewW, h: viewH };
@@ -13,8 +14,15 @@ export function computeCoverRect(
   const scale = Math.max(viewW / imgW, viewH / imgH);
   const w = imgW * scale;
   const h = imgH * scale;
+
+  // Keep the home-plate horizontal center (anchorNx) centered in narrow portrait viewports,
+  // clamped so the background image never exposes empty letterbox margins.
+  const desiredX = viewW * 0.5 - anchorNx * w;
+  const minX = viewW - w;
+  const x = Math.max(minX, Math.min(0, desiredX));
+
   return {
-    x: (viewW - w) * 0.5,
+    x,
     y: (viewH - h) * 0.5,
     w,
     h
