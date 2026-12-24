@@ -1615,3 +1615,154 @@ body {
     flex-direction: column;
   }
 }
+
+/* ============================================================================
+   ARCADE INSERT COIN GATE (STAGE 1 BEFORE RETRO SPLASH INTRO)
+   ============================================================================ */
+.coin-gate {
+  position: relative;
+  z-index: 2;
+  width: min(460px, 92vw);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  text-align: center;
+}
+
+.coin-cabinet-header {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 6px 12px;
+  background: rgba(9, 3, 26, 0.85);
+  border: 2px solid #38bdf8;
+  box-shadow: 4px 4px 0 #020617;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+}
+
+.coin-tag {
+  color: #22d3ee;
+}
+
+.coin-credit {
+  color: #fde047;
+}
+
+.coin-title-mini {
+  font-size: clamp(18px, 3.6vw, 28px);
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  line-height: 1.15;
+  color: #fde047;
+  text-shadow:
+    0 3px 0 #ea580c,
+    0 5px 0 #991b1b,
+    3px 7px 0 #020617;
+}
+
+.insert-coin-btn {
+  appearance: none;
+  font-family: inherit;
+  cursor: pointer;
+  width: min(320px, 84vw);
+  padding: 24px 20px 20px;
+  background: linear-gradient(180deg, #1b0e42 0%, #0d0624 100%);
+  border: 4px solid #fde047;
+  box-shadow:
+    0 0 0 4px #09031a,
+    0 0 0 7px #f43f5e,
+    0 20px 50px rgba(0, 0, 0, 0.72),
+    inset 0 0 36px rgba(253, 224, 71, 0.14);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  transition: transform 0.12s ease, filter 0.12s ease;
+}
+
+.insert-coin-btn:hover {
+  filter: brightness(1.1);
+  transform: translateY(-2px);
+}
+
+.insert-coin-btn:active {
+  transform: translateY(2px);
+}
+
+.coin-img-wrap {
+  width: 138px;
+  height: 138px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: coinBob 1.3s ease-in-out infinite;
+  transition: transform 0.24s ease-in, opacity 0.24s ease-in;
+}
+
+.arcade-coin-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  filter: drop-shadow(0 0 18px rgba(253, 224, 71, 0.55));
+}
+
+.insert-coin-btn.coin-dropping .coin-img-wrap {
+  animation: none;
+  transform: translateY(48px) scale(0.45);
+  opacity: 0;
+}
+
+@keyframes coinBob {
+  0%, 100% { transform: translateY(0px) scale(1); }
+  50% { transform: translateY(-8px) scale(1.04); }
+}
+
+.coin-slot {
+  width: 82px;
+  height: 14px;
+  background: #020617;
+  border: 2px solid #94a3b8;
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.9), 0 0 12px rgba(244, 63, 94, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.coin-slot-slit {
+  width: 58px;
+  height: 4px;
+  background: #f43f5e;
+  box-shadow: 0 0 8px #f43f5e;
+}
+
+.insert-coin-label {
+  font-size: clamp(20px, 4vw, 28px);
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  color: #fde047;
+  text-shadow: 0 3px 0 #b45309, 3px 5px 0 #020617;
+  animation: retroBlink 0.9s steps(2, start) infinite;
+}
+
+.insert-coin-sub {
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  color: #38bdf8;
+}
+
+.splash-stage-enter {
+  animation: stageReveal 0.3s steps(6, end);
+}
+
+@keyframes stageReveal {
+  from { opacity: 0; transform: scale(0.95); }
+  to { opacity: 1; transform: scale(1); }
+}

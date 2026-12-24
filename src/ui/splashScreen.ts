@@ -14,19 +14,19 @@ const LOADING_MESSAGES: ReadonlyArray<{ at: number; text: string }> = [
 export class SplashScreenController {
   private readonly root: HTMLElement;
   private readonly bgmEl: HTMLAudioElement;
-  private readonly bootBtn: HTMLButtonElement;
-  private readonly loaderWrap: HTMLElement;
+  private readonly coinGateEl: HTMLElement;
+  private readonly coinBtn: HTMLButtonElement;
+  private readonly coinCreditEl: HTMLElement;
+  private readonly topControlsEl: HTMLElement;
+  private readonly introStageEl: HTMLElement;
   private readonly fillEl: HTMLElement;
   private readonly pctEl: HTMLElement;
   private readonly statusEl: HTMLElement;
-  private readonly startBtn: HTMLButtonElement;
   private readonly skipBtn: HTMLButtonElement;
 
-  private readonly backupSynth = new RetroFunkSynth();
+  private readonly synth = new RetroFunkSynth();
   private active = true;
-  private loadingStarted = false;
-  private bootedByUserGesture = false;
-  private finishedLoading = false;
+  private coinInserted = false;
   private usingBackupSynth = false;
   private rafId: number | null = null;
   private startTs = 0;
@@ -37,12 +37,14 @@ export class SplashScreenController {
 
     this.root = this.requireEl('splash-screen');
     this.bgmEl = this.requireEl('splash-bgm') as HTMLAudioElement;
-    this.bootBtn = this.requireEl('btn-splash-boot') as HTMLButtonElement;
-    this.loaderWrap = this.requireEl('splash-loader-wrap');
+    this.coinGateEl = this.requireEl('coin-gate');
+    this.coinBtn = this.requireEl('btn-insert-coin') as HTMLButtonElement;
+    this.coinCreditEl = this.requireEl('coin-credit');
+    this.topControlsEl = this.requireEl('splash-top-controls');
+    this.introStageEl = this.requireEl('splash-intro-stage');
     this.fillEl = this.requireEl('splash-bar-fill');
     this.pctEl = this.requireEl('splash-pct');
     this.statusEl = this.requireEl('splash-status');
-    this.startBtn = this.requireEl('btn-splash-start') as HTMLButtonElement;
     this.skipBtn = this.requireEl('btn-splash-skip') as HTMLButtonElement;
 
     this.bgmEl.volume = 0.85;
@@ -50,7 +52,6 @@ export class SplashScreenController {
     this.bgmEl.muted = false;
 
     this.bindEvents();
-    this.tryImmediateAutoplay();
   }
 
   private requireEl(id: string): HTMLElement {
@@ -64,24 +65,9 @@ export class SplashScreenController {
   }
 
   private bindEvents(): void {
-    const bootOnGesture = (e: Event): void => {
-      if (!this.active || this.loadingStarted) return;
-      if (e.target === this.skipBtn) return;
-      this.bootWithGuaranteedAudio();
-    };
-
-    // Clicking/tapping anywhere on the splash screen (or the INSERT COIN button) boots with guaranteed music
-    this.root.addEventListener('pointerdown', bootOnGesture);
-    this.bootBtn.addEventListener('click', (e) => {
+    this.coinBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (!this.loadingStarted) {
-        this.bootWithGuaranteedAudio();
-      }
-    });
-
-    this.startBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.enterGame();
+      this.insertCoinAndStartIntro();
     });
 
     this.skipBtn.addEventListener('click', (e) => {
@@ -92,16 +78,10 @@ export class SplashScreenController {
     document.addEventListener('keydown', (e) => {
       if (!this.active) return;
 
-      if (!this.loadingStarted && (e.code === 'Space' || e.key === 'Enter')) {
+      if (!this.coinInserted && (e.code === 'Space' || e.key === 'Enter')) {
         e.preventDefault();
-        this.bootWithGuaranteedAudio();
-        return;
-      }
-
-      if (this.finishedLoading && (e.code === 'Space' || e.key === 'Enter')) {
-        e.preventDefault();
-        this.enterGame();
-      } else if (e.key === 'Escape') {
+        this.insertCoinAndStartIntro();
+      } else if (this.coinInserted && e.key === 'Escape') {
         e.preventDefault();
         this.enterGame();
       }
@@ -109,68 +89,46 @@ export class SplashScreenController {
   }
 
   /**
-   * Attempts immediate unmuted autoplay on page load.
-   * - If the browser permits autoplay: starts the 5s loading bar & music immediately!
-   * - If the browser blocks unmuted autoplay (Chrome/Safari/iOS/Android default):
-   *   shows the arcade "INSERT COIN • TAP TO START" gate so the 5s loading bar NEVER
-   *   runs in silence; the user's single tap starts the funky music immediately and
-   *   auto-enters the stadium once the 5-second loading bar reaches 100%!
+   * Called synchronously inside the user's coin press gesture.
+   * Guarantees 100% browser audio unlock across Chrome, Safari, iOS, Android, and Firefox:
+   * 1) Plays 8-bit coin chime & starts the funky 16-bit intro track immediately
+   * 2) Reveals the retro pixelated Angel Hernandez splash/intro screen
+   * 3) Runs the 5-second loading bar and automatically enters the ballpark at 100%
    */
-  private tryImmediateAutoplay(): void {
-    this.bgmEl.muted = false;
-    const playPromise = this.bgmEl.play();
+  private insertCoinAndStartIntro(): void {
+    if (!this.active || this.coinInserted) return;
+    this.coinInserted = true;
 
-    // Safety fallback: if play() neither starts nor rejects quickly, show INSERT COIN button
-    window.setTimeout(() => {
-      if (this.active && !this.loadingStarted) {
-        this.bootBtn.classList.remove('hidden');
-      }
-    }, 350);
+    this.coinCreditEl.textContent = 'CREDIT 01';
+    this.coinBtn.classList.add('coin-dropping');
 
-    if (playPromise && typeof playPromise.then === 'function') {
-      playPromise
-        .then(() => {
-          if (!this.active || this.loadingStarted) return;
-          this.bootedByUserGesture = false;
-          this.startFiveSecondLoader();
-        })
-        .catch(() => {
-          if (!this.active || this.loadingStarted) return;
-          // Autoplay blocked by browser policy -> show retro arcade boot button
-          this.bootBtn.classList.remove('hidden');
-        });
-    } else {
-      this.startFiveSecondLoader();
-    }
-  }
+    // Play iconic arcade coin chime synchronously inside gesture
+    this.synth.playCoinChime();
 
-  /** Synchronously called inside a user click/tap/key gesture so browsers 100% guarantee audio plays! */
-  private bootWithGuaranteedAudio(): void {
-    if (!this.active || this.loadingStarted) return;
-    this.bootedByUserGesture = true;
-    this.bootBtn.classList.add('hidden');
-
-    // Start the preloaded funky 16-bit MP3 synchronously inside the gesture
+    // Start the funky computerized intro soundtrack synchronously inside gesture
     this.bgmEl.muted = false;
     this.bgmEl.currentTime = 0;
-    const p = this.bgmEl.play();
-    if (p && typeof p.catch === 'function') {
-      p.catch(() => {
-        // Fallback to live Web Audio chiptune synth if MP3 decoding fails on any platform
+    const playPromise = this.bgmEl.play();
+    if (playPromise && typeof playPromise.catch === 'function') {
+      playPromise.catch(() => {
+        // Fallback to live Web Audio chiptune synth if MP3 ever fails to decode
         this.usingBackupSynth = true;
-        this.backupSynth.start();
+        this.synth.start();
       });
     }
 
-    this.startFiveSecondLoader();
+    // Brief 260ms coin-drop flash, then reveal the retro pixelated splash/intro screen!
+    window.setTimeout(() => {
+      if (!this.active) return;
+      this.coinGateEl.classList.add('hidden');
+      this.topControlsEl.classList.remove('hidden');
+      this.introStageEl.classList.remove('hidden');
+      this.introStageEl.classList.add('splash-stage-enter');
+      this.startFiveSecondLoader();
+    }, 260);
   }
 
   private startFiveSecondLoader(): void {
-    if (this.loadingStarted) return;
-    this.loadingStarted = true;
-    this.bootBtn.classList.add('hidden');
-    this.loaderWrap.classList.remove('hidden');
-
     this.startTs = performance.now();
     const step = (now: number): void => {
       if (!this.active) return;
@@ -188,18 +146,10 @@ export class SplashScreenController {
       this.statusEl.textContent = msg;
 
       if (rawProgress >= 1) {
-        this.finishedLoading = true;
         this.rafId = null;
-
-        if (this.bootedByUserGesture) {
-          // User already tapped INSERT COIN — auto-enter the ballpark smoothly after 550ms!
-          window.setTimeout(() => {
-            if (this.active) this.enterGame();
-          }, 550);
-        } else {
-          // Browser autoplayed with zero clicks — show PRESS START so user clicks once to unlock game audio
-          this.startBtn.classList.remove('hidden');
-        }
+        window.setTimeout(() => {
+          if (this.active) this.enterGame();
+        }, 500);
         return;
       }
 
@@ -222,9 +172,9 @@ export class SplashScreenController {
     this.bgmEl.currentTime = 0;
 
     if (!this.usingBackupSynth) {
-      this.backupSynth.start();
+      this.synth.start();
     }
-    this.backupSynth.playStartFanfareAndStop();
+    this.synth.playStartFanfareAndStop();
 
     this.root.classList.add('splash-exit');
     this.onComplete();

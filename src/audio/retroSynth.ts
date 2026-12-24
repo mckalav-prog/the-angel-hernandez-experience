@@ -148,6 +148,48 @@ export class RetroFunkSynth {
     return this.isRunning();
   }
 
+  /** Plays the iconic 2-note 8-bit arcade coin-drop chime (B5 -> E6). */
+  public playCoinChime(): void {
+    if (typeof window === 'undefined' || this.muted) return;
+    if (!this.ac) {
+      const Ctx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Ctx) return;
+      this.ac = new Ctx();
+      const compressor = this.ac.createDynamicsCompressor();
+      this.master = this.ac.createGain();
+      this.master.gain.value = 0.65;
+      this.master.connect(compressor);
+      compressor.connect(this.ac.destination);
+      this.noiseBuf = this.buildNoiseBuffer(this.ac);
+    }
+    if (this.ac.state === 'suspended') {
+      void this.ac.resume().catch(() => {});
+    }
+    const ac = this.ac;
+    const master = this.master;
+    if (!master) return;
+
+    const now = ac.currentTime + 0.005;
+    // Classic arcade coin chime: B5 (987.77 Hz) -> E6 (1318.51 Hz)
+    [
+      { freq: 987.77, start: 0, dur: 0.08 },
+      { freq: 1318.51, start: 0.08, dur: 0.34 }
+    ].forEach((n) => {
+      const osc = ac.createOscillator();
+      const g = ac.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(n.freq, now + n.start);
+      g.gain.setValueAtTime(0.32, now + n.start);
+      g.gain.exponentialRampToValueAtTime(0.001, now + n.start + n.dur);
+      osc.connect(g);
+      g.connect(master);
+      osc.start(now + n.start);
+      osc.stop(now + n.start + n.dur + 0.02);
+    });
+  }
+
   /** Plays an upbeat retro arcade "start game" arpeggio and cleanly stops the loop. */
   public playStartFanfareAndStop(): void {
     if (this.timerId !== null) {
