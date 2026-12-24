@@ -1,6 +1,8 @@
 import './styles.css';
 import {
+  MAX_PITCHES,
   applyUmpireCall,
+  computeScorecardMetrics,
   createInitialState,
   getActiveCalibration
 } from './game/state';
@@ -15,6 +17,7 @@ import {
 import { StadiumRenderer } from './render/stadiumRenderer';
 import { HudController } from './ui/hudController';
 import { SplashScreenController } from './ui/splashScreen';
+import { fetchGlobalLeaderboard, submitGlobalScore } from './api/leaderboard';
 
 const canvas = document.getElementById('gameCanvas') as HTMLCanvasElement;
 const renderer = new StadiumRenderer(canvas);
@@ -29,8 +32,20 @@ const splash = new SplashScreenController(() => {
 
 // Queued batter handedness switch (switches cleanly when the next pitch is thrown)
 let pendingSceneSwitch = false;
+let lastSubmittedEntryId: string | undefined;
+
+async function openLeaderboard(showFinalSummary: boolean): Promise<void> {
+  hud.openLeaderboardModal(state, showFinalSummary);
+  hud.setLeaderboardLoading();
+  const result = await fetchGlobalLeaderboard();
+  hud.renderLeaderboardEntries(result.entries, result.source, lastSubmittedEntryId);
+}
 
 function startPitch(): void {
+  if (state.gameComplete) {
+    void openLeaderboard(true);
+    return;
+  }
   if (state.phase !== 'IDLE' && state.phase !== 'RESULT') return;
   sound.unlock();
 
@@ -86,11 +101,11 @@ function submitCall(calledStrike: boolean): void {
   } else if (outcome.isCorrect) {
     // RIGHT CALL: Crowd cheers swell right after your Ball/Strike call!
     const intensity =
-      (outcome.isStrikeout ? 0.95 : 0.48) +
+      (outcome.isStrikeout || outcome.gameComplete ? 0.95 : 0.48) +
       (state.pitch.isBorderline ? 0.22 : 0) +
       Math.min(0.22, outcome.streak * 0.04);
     window.setTimeout(() => {
-      sound.playCrowdCheer(intensity, outcome.isStrikeout);
+      sound.playCrowdCheer(intensity, outcome.isStrikeout || outcome.gameComplete);
     }, 260);
 
     if (outcome.isStrikeout) {
@@ -106,15 +121,25 @@ function submitCall(calledStrike: boolean): void {
     hud.pushCrowdToast(`CROWD BOOS: ${pickRandom(SINGLE_MISS_JEERS)}`, 'boo');
   }
 
-  if (outcome.inningChanged && !outcome.triggeredHeckleSpotlight) {
+  if (outcome.inningChanged && !outcome.triggeredHeckleSpotlight && !outcome.gameComplete) {
     window.setTimeout(() => sound.playOrganCharge(), 1100);
+  }
+
+  // On Pitch #30 (if not currently showing the 2-miss crowd meltdown), open the Final Report & Leaderboard!
+  if (outcome.gameComplete && !outcome.triggeredHeckleSpotlight) {
+    window.setTimeout(() => {
+      sound.playOrganCharge();
+      void openLeaderboard(true);
+    }, 1050);
   }
 
   hud.sync(state);
 }
 
 function triggerSlowMoReplay(): void {
-  if (!state.pitch || (state.phase !== 'RESULT' && state.phase !== 'IDLE')) return;
+  if (!state.pitch || (state.phase !== 'RESULT' && state.phase !== 'IDLE' && state.phase !== 'GAME_OVER')) {
+    return;
+  }
   state.phase = 'REPLAY';
   state.pitchT = 0;
   state.replayFreezeT = 0;
@@ -126,6 +151,12 @@ function triggerSlowMoReplay(): void {
 function dismissHeckleSpotlight(): void {
   if (state.phase !== 'HECKLE_SPOTLIGHT') return;
   state.missedInRow = 0;
+  if (state.gameComplete) {
+    state.phase = 'GAME_OVER';
+    hud.sync(state);
+    void openLeaderboard(true);
+    return;
+  }
   state.phase = 'RESULT';
   hud.sync(state);
 }
@@ -143,8 +174,11 @@ function resetGame(): void {
   const fresh = createInitialState();
   Object.assign(state, fresh);
   pendingSceneSwitch = false;
+  lastSubmittedEntryId = undefined;
   renderer.onSceneSwitch(getActiveCalibration(state));
   hud.hidePostPitchPanels();
+  hud.closeLeaderboardModal();
+  hud.closeScorecard();
   sound.setCountTension(0);
   hud.sync(state);
 }
@@ -173,7 +207,7 @@ function tick(ts: number): void {
     renderer.pushTrailSample(state.pitch, state.pitchT, cal, 8);
 
     if (state.pitchT >= state.pitch.totalTime) {
-      drawFinalBallFrame = true; // Never drop the final impact frame!
+      drawFinalBallFrame = true;
       sound.playMittPop(state.pitch.mph);
       renderer.triggerMittImpact(state.pitch, cal);
       state.phase = 'AWAITING_CALL';
@@ -182,13 +216,11 @@ function tick(ts: number): void {
     }
   } else if (state.phase === 'REPLAY' && state.pitch) {
     if (state.replayFreezeT > 0) {
-      // Brief 0.55s freeze-frame right at the front of home plate for crystal-clear review
       state.replayFreezeT = Math.max(0, state.replayFreezeT - dt);
     } else {
       const prevT = state.pitchT;
       state.pitchT += dt * 0.25;
 
-      // Trigger plate-crossing freeze-frame as ball hits front edge of plate
       if (!state.replayPlateCrossed && prevT < state.pitch.plateTime && state.pitchT >= state.pitch.plateTime) {
         state.pitchT = state.pitch.plateTime;
         state.replayPlateCrossed = true;
@@ -201,7 +233,7 @@ function tick(ts: number): void {
         drawFinalBallFrame = true;
         sound.playMittPop(state.pitch.mph);
         renderer.triggerMittImpact(state.pitch, cal);
-        state.phase = 'RESULT';
+        state.phase = state.gameComplete ? 'GAME_OVER' : 'RESULT';
         hud.sync(state);
       }
     }
@@ -209,8 +241,14 @@ function tick(ts: number): void {
     state.ejectT += dt;
     if (state.ejectT >= 1.45) {
       state.missedInRow = 0;
-      state.phase = 'RESULT';
-      hud.sync(state);
+      if (state.gameComplete) {
+        state.phase = 'GAME_OVER';
+        hud.sync(state);
+        void openLeaderboard(true);
+      } else {
+        state.phase = 'RESULT';
+        hud.sync(state);
+      }
     }
   }
 
@@ -228,6 +266,7 @@ hud.btnReplay.addEventListener('click', triggerSlowMoReplay);
 hud.btnIgnoreCrowd.addEventListener('click', dismissHeckleSpotlight);
 hud.btnEjectFan.addEventListener('click', ejectHeckler);
 hud.btnReset.addEventListener('click', resetGame);
+hud.btnPlayAgain.addEventListener('click', resetGame);
 
 hud.btnSpeed.addEventListener('click', () => {
   state.speedScale = state.speedScale === 1.0 ? 0.8 : 1.0;
@@ -257,8 +296,67 @@ hud.btnMute.addEventListener('click', () => {
 hud.btnScorecard.addEventListener('click', () => hud.openScorecard(state));
 hud.btnCloseScorecard.addEventListener('click', () => hud.closeScorecard());
 
+hud.btnLeaderboard.addEventListener('click', () => {
+  void openLeaderboard(state.gameComplete);
+});
+hud.btnCloseLeaderboard.addEventListener('click', () => hud.closeLeaderboardModal());
+hud.btnLbScorecard.addEventListener('click', () => {
+  hud.closeLeaderboardModal();
+  hud.openScorecard(state);
+});
+
+hud.lbSubmitForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!state.gameComplete || state.scoreSubmitted) return;
+
+  const name = hud.lbNameInput.value.trim();
+  if (!name) {
+    hud.setSubmitStatus('Please enter your name first.', true);
+    hud.lbNameInput.focus();
+    return;
+  }
+
+  hud.btnLbSubmit.disabled = true;
+  hud.btnLbSubmit.textContent = 'SAVING...';
+
+  const metrics = computeScorecardMetrics(state);
+  const res = await submitGlobalScore({
+    name,
+    correctCalls: state.correctCalls,
+    totalCalls: MAX_PITCHES,
+    borderlinePct: metrics.borderPct,
+    bestStreak: state.bestStreak,
+    ejections: state.ejections
+  });
+
+  state.scoreSubmitted = true;
+  lastSubmittedEntryId = res.entry.id;
+  hud.btnLbSubmit.textContent = 'SAVED ✓';
+  hud.setSubmitStatus(
+    res.source === 'cloud'
+      ? `Saved permanently! ${res.entry.name} is ranked #${res.rank} globally (${res.entry.accuracyPct.toFixed(1)}%).`
+      : `Saved locally (#${res.rank}) — cloud leaderboard was unreachable.`
+  );
+  hud.renderLeaderboardEntries(res.entries, res.source, res.entry.id);
+});
+
 document.addEventListener('keydown', (e) => {
   if (splash.isActive()) return;
+
+  // Never intercept typing inside the leaderboard name input!
+  if (hud.isTextInputFocused()) {
+    if (e.key === 'Escape') {
+      hud.closeLeaderboardModal();
+    }
+    return;
+  }
+
+  if (hud.isLeaderboardOpen()) {
+    if (e.key === 'Escape' || e.key === 'l' || e.key === 'L') {
+      hud.closeLeaderboardModal();
+    }
+    return;
+  }
 
   if (hud.isScorecardOpen()) {
     if (e.key === 'Escape' || e.key === 'c' || e.key === 'C') {
@@ -280,6 +378,7 @@ document.addEventListener('keydown', (e) => {
   if (e.code === 'Space') {
     e.preventDefault();
     if (state.phase === 'IDLE' || state.phase === 'RESULT') startPitch();
+    else if (state.phase === 'GAME_OVER') void openLeaderboard(true);
   } else if (e.key === 'b' || e.key === 'B') {
     if (state.phase === 'AWAITING_CALL') submitCall(false);
   } else if (e.key === 's' || e.key === 'S') {
@@ -296,6 +395,8 @@ document.addEventListener('keydown', (e) => {
     hud.setVoiceLabel(sound.toggleVoice());
   } else if (e.key === 'c' || e.key === 'C') {
     hud.openScorecard(state);
+  } else if (e.key === 'l' || e.key === 'L') {
+    void openLeaderboard(state.gameComplete);
   }
 });
 

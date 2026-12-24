@@ -8,6 +8,10 @@ import type {
 } from '../types';
 import { SCENE_CALIBRATIONS } from './calibration';
 
+export const MAX_PITCHES = 30;
+export const MLB_AVERAGE_PCT = 94.0;
+export const ANGEL_HERNANDEZ_PCT = 91.0;
+
 export interface GameState {
   phase: GamePhase;
   phaseTime: number;
@@ -32,6 +36,8 @@ export interface GameState {
   missedInRow: number;
   meltdowns: number;
   ejections: number;
+  gameComplete: boolean;
+  scoreSubmitted: boolean;
   history: PitchRecord[];
 
   pitch: StatcastPitch | null;
@@ -65,6 +71,8 @@ export function createInitialState(): GameState {
     missedInRow: 0,
     meltdowns: 0,
     ejections: 0,
+    gameComplete: false,
+    scoreSubmitted: false,
     history: [],
 
     pitch: null,
@@ -87,6 +95,50 @@ export function computeCrowdMood(state: GameState): CrowdMood {
   return 'CALM';
 }
 
+export interface BenchmarkComparison {
+  accuracyPct: number;
+  deltaVsMlb: number;
+  deltaVsAngel: number;
+  beatMlb: boolean;
+  beatAngel: boolean;
+  verdictTitle: string;
+  verdictCopy: string;
+}
+
+export function computeBenchmarkComparison(accuracyPct: number): BenchmarkComparison {
+  const deltaVsMlb = Number((accuracyPct - MLB_AVERAGE_PCT).toFixed(1));
+  const deltaVsAngel = Number((accuracyPct - ANGEL_HERNANDEZ_PCT).toFixed(1));
+  const beatMlb = accuracyPct >= MLB_AVERAGE_PCT;
+  const beatAngel = accuracyPct >= ANGEL_HERNANDEZ_PCT;
+
+  let verdictTitle: string;
+  let verdictCopy: string;
+
+  if (accuracyPct >= 96.7) {
+    verdictTitle = 'WORLD SERIES CREW CHIEF!';
+    verdictCopy = `You crushed the MLB average (${MLB_AVERAGE_PCT.toFixed(1)}%) and left Angel Hernandez (${ANGEL_HERNANDEZ_PCT.toFixed(1)}%) in the dust.`;
+  } else if (beatMlb) {
+    verdictTitle = 'BIG-LEAGUE CALIBER BLUE!';
+    verdictCopy = `You beat the ${MLB_AVERAGE_PCT.toFixed(1)}% MLB umpire average and topped Angel Hernandez (${ANGEL_HERNANDEZ_PCT.toFixed(1)}%).`;
+  } else if (beatAngel) {
+    verdictTitle = 'BETTER THAN ANGEL HERNANDEZ!';
+    verdictCopy = `You beat Angel Hernandez's ${ANGEL_HERNANDEZ_PCT.toFixed(1)}% average, coming up just short of the ${MLB_AVERAGE_PCT.toFixed(1)}% MLB average.`;
+  } else {
+    verdictTitle = 'CERTIFIED ANGEL HERNANDEZ MOMENT!';
+    verdictCopy = `Below both the ${MLB_AVERAGE_PCT.toFixed(1)}% MLB average and Angel Hernandez's ${ANGEL_HERNANDEZ_PCT.toFixed(1)}% mark — Section 104 wants your badge!`;
+  }
+
+  return {
+    accuracyPct,
+    deltaVsMlb,
+    deltaVsAngel,
+    beatMlb,
+    beatAngel,
+    verdictTitle,
+    verdictCopy
+  };
+}
+
 export function computeScorecardMetrics(state: GameState): {
   total: number;
   overallPct: number | null;
@@ -97,7 +149,7 @@ export function computeScorecardMetrics(state: GameState): {
   borderPct: number | null;
 } {
   const total = state.history.length;
-  const overallPct = total > 0 ? Math.round((state.correctCalls / total) * 100) : null;
+  const overallPct = total > 0 ? Number(((state.correctCalls / total) * 100).toFixed(1)) : null;
 
   const trueStrikes = state.history.filter((h) => h.isStrike);
   const trueBalls = state.history.filter((h) => !h.isStrike);
@@ -118,11 +170,11 @@ export function computeScorecardMetrics(state: GameState): {
 
   let grade = '—';
   if (overallPct !== null) {
-    if (overallPct >= 95) grade = 'A+';
-    else if (overallPct >= 90) grade = 'A';
-    else if (overallPct >= 84) grade = 'B+';
-    else if (overallPct >= 78) grade = 'B';
-    else if (overallPct >= 70) grade = 'C';
+    if (overallPct >= 96) grade = 'A+';
+    else if (overallPct >= 94) grade = 'A';
+    else if (overallPct >= 91) grade = 'B+';
+    else if (overallPct >= 85) grade = 'B';
+    else if (overallPct >= 75) grade = 'C';
     else grade = 'D';
   }
 
@@ -139,11 +191,11 @@ export function computeScorecardMetrics(state: GameState): {
 
 /**
  * Pure game-logic reducer for submitting a Ball or Strike call.
- * Advances the MLB count, rotates batters (RHB/LHB) after strikeouts & walks,
+ * Runs to MAX_PITCHES (30), advances MLB count/innings, rotates batters,
  * and triggers the 2-misses-in-a-row crowd insult spotlight.
  */
 export function applyUmpireCall(state: GameState, calledStrike: boolean): CallOutcome | null {
-  if (state.phase !== 'AWAITING_CALL' || !state.pitch) return null;
+  if (state.phase !== 'AWAITING_CALL' || !state.pitch || state.gameComplete) return null;
 
   const p = state.pitch;
   const isCorrect = calledStrike === p.isStrike;
@@ -210,10 +262,15 @@ export function applyUmpireCall(state: GameState, calledStrike: boolean): CallOu
     edgeDistIn: p.edgeDistIn
   });
 
+  const gameComplete = state.totalCalls >= MAX_PITCHES;
+  state.gameComplete = gameComplete;
+
   const triggeredHeckleSpotlight = state.missedInRow >= 2;
   if (triggeredHeckleSpotlight) {
     state.meltdowns++;
     state.phase = 'HECKLE_SPOTLIGHT';
+  } else if (gameComplete) {
+    state.phase = 'GAME_OVER';
   } else {
     state.phase = 'RESULT';
   }
@@ -228,6 +285,7 @@ export function applyUmpireCall(state: GameState, calledStrike: boolean): CallOu
     inningChanged,
     batterChanged,
     triggeredHeckleSpotlight,
+    gameComplete,
     missedInRow: state.missedInRow,
     streak: state.streak
   };

@@ -3,7 +3,15 @@ import { MLB } from '../src/physics/constants';
 import { computeCoverRect, imgToScreen, project3D } from '../src/physics/projection';
 import { evaluateStrikeZone, generateStatcastPitch, samplePitch3D } from '../src/physics/statcast';
 import { SCENE_CALIBRATIONS } from '../src/game/calibration';
-import { applyUmpireCall, computeScorecardMetrics, createInitialState } from '../src/game/state';
+import {
+  ANGEL_HERNANDEZ_PCT,
+  MAX_PITCHES,
+  MLB_AVERAGE_PCT,
+  applyUmpireCall,
+  computeBenchmarkComparison,
+  computeScorecardMetrics,
+  createInitialState
+} from '../src/game/state';
 import { computeUniformZoneLayout } from '../src/render/zoneCharts';
 
 describe('Statcast strike zone & physics', () => {
@@ -133,5 +141,40 @@ describe('Umpire game state machine', () => {
     expect(metrics.total).toBe(7);
     expect(metrics.overallPct).toBe(100);
     expect(metrics.grade).toBe('A+');
+  });
+
+  it('ends the game at 30 pitches and compares accurately against MLB (94.0%) and Angel (91.0%)', () => {
+    const state = createInitialState();
+
+    // Call 28 correct, 2 wrong (non-consecutive so no meltdown) => 93.3%
+    for (let i = 0; i < MAX_PITCHES; i++) {
+      state.pitch = generateStatcastPitch('R', 'R');
+      state.phase = 'AWAITING_CALL';
+      const shouldMiss = i === 5 || i === 18;
+      const call = shouldMiss ? !state.pitch.isStrike : state.pitch.isStrike;
+      const res = applyUmpireCall(state, call);
+      expect(res?.gameComplete).toBe(i === MAX_PITCHES - 1);
+    }
+
+    expect(state.totalCalls).toBe(30);
+    expect(state.correctCalls).toBe(28);
+    expect(state.gameComplete).toBe(true);
+    expect(state.phase).toBe('GAME_OVER');
+
+    // Pitch #31 cannot be called once game is complete
+    state.pitch = generateStatcastPitch('R', 'R');
+    state.phase = 'AWAITING_CALL';
+    expect(applyUmpireCall(state, true)).toBeNull();
+
+    const metrics = computeScorecardMetrics(state);
+    expect(metrics.overallPct).toBe(93.3);
+
+    const cmp = computeBenchmarkComparison(metrics.overallPct!);
+    expect(MLB_AVERAGE_PCT).toBe(94.0);
+    expect(ANGEL_HERNANDEZ_PCT).toBe(91.0);
+    expect(cmp.beatMlb).toBe(false);
+    expect(cmp.beatAngel).toBe(true);
+    expect(cmp.deltaVsMlb).toBe(-0.7);
+    expect(cmp.deltaVsAngel).toBe(2.3);
   });
 });

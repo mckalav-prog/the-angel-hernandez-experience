@@ -2,11 +2,8 @@
  * Funky, computerized 16-bit chiptune synthesizer for "The Angel Hernandez Experience"
  * splash screen. 100% Web Audio API — zero external audio files required.
  *
- * Instrumentation (118 BPM E-Dorian Arcade Funk):
- * - Slap-funk FM/sawtooth octave bass with snappy filter envelope
- * - Computerized pulse/square lead melody with retro vibrato
- * - Syncopated off-beat chiptune clav/chord stabs + 8-bit arpeggio bloops
- * - Punchy 8-bit pitch-drop kick, white-noise snare, and 16th-note hi-hat groove
+ * Non-blocking synchronous unlock: never awaits AudioContext.resume() before scheduling,
+ * so browser autoplay policies never deadlock the loop or UI prompt.
  */
 export class RetroFunkSynth {
   private ac: AudioContext | null = null;
@@ -14,8 +11,9 @@ export class RetroFunkSynth {
   private noiseBuf: AudioBuffer | null = null;
   private timerId: number | null = null;
   private step = 0;
-  private playing = false;
+  private active = false;
   private muted = false;
+  private stateListener: ((running: boolean) => void) | null = null;
 
   // 118 BPM => 16th note = 60 / 118 / 4 ≈ 0.1271s
   private readonly stepDuration = 60 / 118 / 4;
@@ -43,7 +41,7 @@ export class RetroFunkSynth {
     10: [67, 71, 74, 76],  // Em9
     14: [62, 66, 69, 74],  // D
     18: [64, 67, 71, 74],  // Em7
-    22: [61, 64, 67, 71],  // A9 (no root)
+    22: [61, 64, 67, 71],  // A9
     26: [62, 66, 69, 73],  // Dmaj7
     30: [62, 67, 71, 76]   // Em9 turnaround
   };
@@ -59,8 +57,12 @@ export class RetroFunkSynth {
     return 440 * Math.pow(2, (midi - 69) / 12);
   }
 
+  public onStateChange(cb: (running: boolean) => void): void {
+    this.stateListener = cb;
+  }
+
   public isRunning(): boolean {
-    return this.playing && this.ac !== null && this.ac.state === 'running';
+    return this.active && !this.muted && this.ac !== null && this.ac.state === 'running';
   }
 
   public isMuted(): boolean {
@@ -70,74 +72,110 @@ export class RetroFunkSynth {
   public setMuted(mute: boolean): void {
     this.muted = mute;
     if (this.master && this.ac) {
-      this.master.gain.setTargetAtTime(mute ? 0 : 0.34, this.ac.currentTime, 0.03);
+      this.master.gain.setTargetAtTime(mute ? 0 : 0.65, this.ac.currentTime, 0.02);
+    }
+    this.notifyState();
+  }
+
+  private notifyState(): void {
+    if (this.stateListener) {
+      this.stateListener(this.isRunning());
     }
   }
 
   /**
-   * Attempts to start the funky chiptune loop immediately.
-   * Returns true if AudioContext is actively running, or false if blocked by browser autoplay policy.
+   * Synchronously creates/resumes AudioContext and starts the step scheduler.
+   * Safe to call on page load AND inside pointerdown/keydown user gestures.
    */
-  public async start(): Promise<boolean> {
+  public start(): boolean {
     if (typeof window === 'undefined') return false;
+
     if (!this.ac) {
       const Ctx =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (!Ctx) return false;
       this.ac = new Ctx();
+
+      const compressor = this.ac.createDynamicsCompressor();
+      compressor.threshold.value = -14;
+      compressor.knee.value = 18;
+      compressor.ratio.value = 6;
+      compressor.attack.value = 0.005;
+      compressor.release.value = 0.12;
+
       this.master = this.ac.createGain();
-      this.master.gain.value = this.muted ? 0 : 0.34;
-      this.master.connect(this.ac.destination);
+      this.master.gain.value = this.muted ? 0 : 0.65;
+      this.master.connect(compressor);
+      compressor.connect(this.ac.destination);
+
       this.noiseBuf = this.buildNoiseBuffer(this.ac);
+
+      this.ac.onstatechange = () => {
+        if (this.ac && this.ac.state === 'running' && this.active && this.step === 0) {
+          this.triggerStep();
+        }
+        this.notifyState();
+      };
     }
 
     if (this.ac.state === 'suspended') {
-      try {
-        await this.ac.resume();
-      } catch {
-        // Blocked until user gesture
-      }
+      // Fire resume WITHOUT blocking — Chrome resolves immediately when called inside a user gesture
+      this.ac.resume().then(() => {
+        if (this.active && this.step === 0) {
+          this.triggerStep();
+        }
+        this.notifyState();
+      }).catch(() => {
+        this.notifyState();
+      });
     }
 
-    if (!this.playing) {
-      this.playing = true;
+    if (!this.active) {
+      this.active = true;
       this.step = 0;
-      this.triggerStep();
+      if (this.ac.state === 'running') {
+        this.triggerStep();
+      }
       this.timerId = window.setInterval(() => {
-        if (this.playing && this.ac && this.ac.state === 'running') {
+        if (this.active && this.ac && this.ac.state === 'running') {
           this.triggerStep();
         }
       }, this.stepDuration * 1000);
     }
 
-    return this.ac.state === 'running';
+    this.notifyState();
+    return this.isRunning();
   }
 
-  /** Plays a classic upbeat retro arcade "coin / start game" arpeggio and fades out the music. */
+  /** Plays an upbeat retro arcade "start game" arpeggio and cleanly stops the loop. */
   public playStartFanfareAndStop(): void {
     if (this.timerId !== null) {
       window.clearInterval(this.timerId);
       this.timerId = null;
     }
-    this.playing = false;
+    this.active = false;
 
     const ac = this.ac;
     const master = this.master;
-    if (!ac || !master || this.muted || ac.state !== 'running') {
+    if (!ac || !master || this.muted) {
       this.dispose();
       return;
     }
 
-    const now = ac.currentTime;
+    if (ac.state === 'suspended') {
+      void ac.resume().catch(() => {});
+    }
+
+    const now = ac.currentTime + 0.01;
     const fanfare = [64, 68, 71, 76, 83, 88];
     fanfare.forEach((midi, i) => {
-      const t = now + i * 0.055;
+      const t = now + i * 0.05;
       const osc = ac.createOscillator();
       const g = ac.createGain();
       osc.type = 'square';
       osc.frequency.setValueAtTime(this.midiToHz(midi), t);
-      g.gain.setValueAtTime(0.24, t);
+      g.gain.setValueAtTime(0.28, t);
       g.gain.exponentialRampToValueAtTime(0.001, t + (i === fanfare.length - 1 ? 0.42 : 0.12));
       osc.connect(g);
       g.connect(master);
@@ -145,7 +183,7 @@ export class RetroFunkSynth {
       osc.stop(t + 0.45);
     });
 
-    window.setTimeout(() => this.dispose(), 550);
+    window.setTimeout(() => this.dispose(), 580);
   }
 
   public dispose(): void {
@@ -153,8 +191,9 @@ export class RetroFunkSynth {
       window.clearInterval(this.timerId);
       this.timerId = null;
     }
-    this.playing = false;
+    this.active = false;
     if (this.ac) {
+      this.ac.onstatechange = null;
       void this.ac.close();
       this.ac = null;
       this.master = null;
@@ -165,7 +204,6 @@ export class RetroFunkSynth {
     const len = Math.floor(ac.sampleRate * 0.25);
     const buf = ac.createBuffer(1, len, ac.sampleRate);
     const data = buf.getChannelData(0);
-    // Stepped LFSR-style quantized noise for authentic 8-bit crunch
     let hold = 0;
     for (let i = 0; i < len; i++) {
       if (i % 3 === 0) hold = Math.random() * 2 - 1;
@@ -183,33 +221,28 @@ export class RetroFunkSynth {
     const s = this.step % 32;
     this.step++;
 
-    // 1. Slap-funk synth bass
     const bassMidi = this.bassLine[s];
     if (bassMidi > 0) {
-      this.playFunkBass(ac, master, now, this.midiToHz(bassMidi), this.stepDuration * 1.4);
+      this.playFunkBass(ac, master, now, this.midiToHz(bassMidi), this.stepDuration * 1.45);
     }
 
-    // 2. Computerized square lead
     const leadMidi = this.leadLine[s];
     if (leadMidi > 0) {
       this.playComputerLead(ac, master, now, this.midiToHz(leadMidi), this.stepDuration * 1.6);
     }
 
-    // 3. Funky off-beat chord stabs
     const chord = this.chordStabs[s];
     if (chord) {
       this.playChordStab(ac, master, now, chord);
     }
 
-    // 4. Rapid computerized 8-bit arpeggio bloops
     const arp = this.arpNotes[s];
     if (arp) {
       this.playArpBloop(ac, master, now, arp);
     }
 
-    // 5. Funky 8-bit drum groove
     const beat16 = s % 16;
-    if (beat16 === 0 || beat16 === 6 || beat16 === 10 || (s === 30)) {
+    if (beat16 === 0 || beat16 === 6 || beat16 === 10 || s === 30) {
       this.playKick(ac, master, now);
     }
     if (beat16 === 4 || beat16 === 12) {
@@ -232,12 +265,11 @@ export class RetroFunkSynth {
     const lp = ac.createBiquadFilter();
     lp.type = 'lowpass';
     lp.Q.value = 6.5;
-    // Snappy slap-bass filter envelope
     lp.frequency.setValueAtTime(freq * 9, t);
     lp.frequency.exponentialRampToValueAtTime(Math.max(180, freq * 2.1), t + 0.09);
 
     const g = ac.createGain();
-    g.gain.setValueAtTime(0.32, t);
+    g.gain.setValueAtTime(0.36, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + dur);
 
     osc.connect(lp);
@@ -256,7 +288,6 @@ export class RetroFunkSynth {
     osc.type = 'square';
     osc.frequency.setValueAtTime(freq, t);
 
-    // Subtle computerized pitch vibrato
     const vib = ac.createOscillator();
     vib.frequency.value = 6.5;
     const vibGain = ac.createGain();
@@ -265,8 +296,8 @@ export class RetroFunkSynth {
     vibGain.connect(osc.frequency);
 
     const g = ac.createGain();
-    g.gain.setValueAtTime(0.14, t);
-    g.gain.setValueAtTime(0.11, t + dur * 0.6);
+    g.gain.setValueAtTime(0.18, t);
+    g.gain.setValueAtTime(0.14, t + dur * 0.6);
     g.gain.exponentialRampToValueAtTime(0.001, t + dur);
 
     osc.connect(g);
@@ -280,7 +311,7 @@ export class RetroFunkSynth {
 
   private playChordStab(ac: AudioContext, dest: AudioNode, t: number, notes: readonly number[]): void {
     const g = ac.createGain();
-    g.gain.setValueAtTime(0.09, t);
+    g.gain.setValueAtTime(0.11, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
 
     const bp = ac.createBiquadFilter();
@@ -309,7 +340,7 @@ export class RetroFunkSynth {
       osc.frequency.setValueAtTime(this.midiToHz(m), start);
 
       const g = ac.createGain();
-      g.gain.setValueAtTime(0.13, start);
+      g.gain.setValueAtTime(0.16, start);
       g.gain.exponentialRampToValueAtTime(0.001, start + 0.045);
 
       osc.connect(g);
@@ -326,7 +357,7 @@ export class RetroFunkSynth {
     osc.frequency.exponentialRampToValueAtTime(42, t + 0.09);
 
     const g = ac.createGain();
-    g.gain.setValueAtTime(0.55, t);
+    g.gain.setValueAtTime(0.62, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
 
     osc.connect(g);
@@ -345,7 +376,7 @@ export class RetroFunkSynth {
     hp.frequency.value = 1100;
 
     const g = ac.createGain();
-    g.gain.setValueAtTime(0.26, t);
+    g.gain.setValueAtTime(0.30, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
 
     src.connect(hp);
@@ -354,13 +385,12 @@ export class RetroFunkSynth {
     src.start(t);
     src.stop(t + 0.12);
 
-    // Snare body snap
     const osc = ac.createOscillator();
     osc.type = 'triangle';
     osc.frequency.setValueAtTime(220, t);
     osc.frequency.exponentialRampToValueAtTime(110, t + 0.06);
     const og = ac.createGain();
-    og.gain.setValueAtTime(0.22, t);
+    og.gain.setValueAtTime(0.24, t);
     og.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
     osc.connect(og);
     og.connect(dest);
@@ -379,7 +409,7 @@ export class RetroFunkSynth {
 
     const dur = accent ? 0.075 : 0.035;
     const g = ac.createGain();
-    g.gain.setValueAtTime(accent ? 0.14 : 0.08, t);
+    g.gain.setValueAtTime(accent ? 0.16 : 0.09, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + dur);
 
     src.connect(hp);

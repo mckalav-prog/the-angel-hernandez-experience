@@ -8,7 +8,8 @@ export type GamePhase =
   | 'RESULT'
   | 'REPLAY'
   | 'HECKLE_SPOTLIGHT'
-  | 'EJECTING';
+  | 'EJECTING'
+  | 'GAME_OVER';
 
 export type CrowdMood = 'ELECTRIC' | 'CHEERING' | 'CALM' | 'RESTLESS' | 'HOSTILE';
 
@@ -113,6 +114,19 @@ export interface CallOutcome {
   inningChanged: boolean;
   batterChanged: boolean;
   triggeredHeckleSpotlight: boolean;
+  gameComplete: boolean;
   missedInRow: number;
   streak: number;
+}
+
+export interface LeaderboardEntry {
+  id: string;
+  name: string;
+  correctCalls: number;
+  totalCalls: number;
+  accuracyPct: number;
+  borderlinePct: number | null;
+  bestStreak: number;
+  ejections: number;
+  createdAt: string;
 }

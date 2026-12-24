@@ -8,7 +8,7 @@ const LOADING_MESSAGES: ReadonlyArray<{ at: number; text: string }> = [
   { at: 38, text: 'EXPANDING OUTSIDE CORNER BY 6 INCHES...' },
   { at: 58, text: 'WARMING UP SECTION 104 HECKLERS...' },
   { at: 78, text: 'LOADING 100% CONFIDENT WRONG CALLS...' },
-  { at: 100, text: 'SYSTEM READY — RING \'EM UP, BLUE!' }
+  { at: 100, text: 'READY FOR 30 PITCHES — RING \'EM UP, BLUE!' }
 ];
 
 export class SplashScreenController {
@@ -19,7 +19,7 @@ export class SplashScreenController {
   private readonly startBtn: HTMLButtonElement;
   private readonly skipBtn: HTMLButtonElement;
   private readonly musicBtn: HTMLButtonElement;
-  private readonly audioPromptEl: HTMLElement;
+  private readonly audioPromptBtn: HTMLButtonElement;
 
   private readonly synth = new RetroFunkSynth();
   private active = true;
@@ -27,6 +27,8 @@ export class SplashScreenController {
   private rafId: number | null = null;
   private startTs = 0;
   private onComplete: () => void;
+
+  private readonly handleUnlockGesture: () => void;
 
   constructor(onComplete: () => void) {
     this.onComplete = onComplete;
@@ -38,7 +40,16 @@ export class SplashScreenController {
     this.startBtn = this.requireEl('btn-splash-start') as HTMLButtonElement;
     this.skipBtn = this.requireEl('btn-splash-skip') as HTMLButtonElement;
     this.musicBtn = this.requireEl('btn-splash-music') as HTMLButtonElement;
-    this.audioPromptEl = this.requireEl('splash-audio-prompt');
+    this.audioPromptBtn = this.requireEl('splash-audio-prompt') as HTMLButtonElement;
+
+    this.handleUnlockGesture = () => {
+      if (!this.active || this.synth.isMuted()) return;
+      this.synth.start();
+    };
+
+    this.synth.onStateChange((running) => {
+      this.updateMusicUI(running);
+    });
 
     this.bindEvents();
     this.begin();
@@ -54,30 +65,46 @@ export class SplashScreenController {
     return this.active;
   }
 
-  private bindEvents(): void {
-    const unlockMusic = (): void => {
-      if (!this.active || this.synth.isMuted()) return;
-      void this.synth.start().then((running) => {
-        if (running) {
-          this.audioPromptEl.classList.add('hidden');
-        }
-      });
-    };
+  private updateMusicUI(running: boolean): void {
+    if (this.synth.isMuted()) {
+      this.musicBtn.textContent = '♪ MUSIC: OFF';
+      this.musicBtn.classList.remove('music-playing');
+      this.audioPromptBtn.classList.add('hidden');
+      return;
+    }
 
-    // Any interaction on the splash screen immediately starts funky chiptune if autoplay was suspended
-    this.root.addEventListener('pointerdown', unlockMusic);
+    if (running) {
+      this.musicBtn.textContent = '♫ FUNK: PLAYING';
+      this.musicBtn.classList.add('music-playing');
+      this.audioPromptBtn.classList.add('hidden');
+    } else {
+      this.musicBtn.textContent = '♪ PLAY MUSIC';
+      this.musicBtn.classList.remove('music-playing');
+      this.audioPromptBtn.classList.remove('hidden');
+    }
+  }
+
+  private bindEvents(): void {
+    // Capture ANY user gesture synchronously to satisfy Chrome/Safari Web Audio autoplay policy
+    window.addEventListener('pointerdown', this.handleUnlockGesture, { capture: true });
+    window.addEventListener('mousedown', this.handleUnlockGesture, { capture: true });
+    window.addEventListener('touchstart', this.handleUnlockGesture, { capture: true });
+    window.addEventListener('keydown', this.handleUnlockGesture, { capture: true });
+
+    this.audioPromptBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.synth.setMuted(false);
+      this.synth.start();
+    });
 
     this.musicBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      const nextMuted = !this.synth.isMuted();
-      this.synth.setMuted(nextMuted);
-      this.musicBtn.textContent = nextMuted ? '♪ MUSIC: OFF' : '♪ MUSIC: ON';
-      if (!nextMuted) {
-        void this.synth.start().then((running) => {
-          this.audioPromptEl.classList.toggle('hidden', running);
-        });
+      // If music isn't running yet (suspended by autoplay or muted), start it instead of muting!
+      if (!this.synth.isRunning()) {
+        this.synth.setMuted(false);
+        this.synth.start();
       } else {
-        this.audioPromptEl.classList.add('hidden');
+        this.synth.setMuted(true);
       }
     });
 
@@ -93,8 +120,6 @@ export class SplashScreenController {
 
     document.addEventListener('keydown', (e) => {
       if (!this.active) return;
-      unlockMusic();
-
       if (this.finishedLoading && (e.code === 'Space' || e.key === 'Enter')) {
         e.preventDefault();
         this.enterGame();
@@ -106,10 +131,9 @@ export class SplashScreenController {
   }
 
   private begin(): void {
-    // Attempt immediate autoplay of the funky computerized track
-    void this.synth.start().then((running) => {
-      this.audioPromptEl.classList.toggle('hidden', running || this.synth.isMuted());
-    });
+    // Attempt immediate playback (works if browser allows autoplay; otherwise shows glowing unlock button immediately)
+    const running = this.synth.start();
+    this.updateMusicUI(running);
 
     this.startTs = performance.now();
     const step = (now: number): void => {
@@ -117,7 +141,6 @@ export class SplashScreenController {
       const elapsed = now - this.startTs;
       const rawProgress = Math.min(1, elapsed / LOADING_DURATION_MS);
 
-      // Authentic retro stepped progress in 2% pixel chunks (50 crisp arcade blocks)
       const steppedPct = rawProgress >= 1 ? 100 : Math.floor((rawProgress * 100) / 2) * 2;
       this.fillEl.style.width = `${steppedPct}%`;
       this.pctEl.textContent = `${steppedPct}%`;
@@ -144,6 +167,12 @@ export class SplashScreenController {
   private enterGame(): void {
     if (!this.active) return;
     this.active = false;
+
+    window.removeEventListener('pointerdown', this.handleUnlockGesture, { capture: true });
+    window.removeEventListener('mousedown', this.handleUnlockGesture, { capture: true });
+    window.removeEventListener('touchstart', this.handleUnlockGesture, { capture: true });
+    window.removeEventListener('keydown', this.handleUnlockGesture, { capture: true });
+
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;

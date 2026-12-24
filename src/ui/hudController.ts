@@ -1,8 +1,17 @@
-import type { CallOutcome } from '../types';
+import type { CallOutcome, LeaderboardEntry } from '../types';
 import type { GameState } from '../game/state';
-import { computeCrowdMood, computeScorecardMetrics, getActiveCalibration } from '../game/state';
+import {
+  ANGEL_HERNANDEZ_PCT,
+  MAX_PITCHES,
+  MLB_AVERAGE_PCT,
+  computeBenchmarkComparison,
+  computeCrowdMood,
+  computeScorecardMetrics,
+  getActiveCalibration
+} from '../game/state';
 import { renderMiniZone, renderScorecardZone } from '../render/zoneCharts';
 import type { CrowdHeckle } from '../audio/crowdInsults';
+import { getSavedPlayerName } from '../api/leaderboard';
 
 function ordinal(n: number): string {
   const s = ['TH', 'ST', 'ND', 'RD'];
@@ -16,6 +25,11 @@ function getEl<T extends HTMLElement>(id: string): T {
   return el as T;
 }
 
+function formatDelta(delta: number, label: string): string {
+  const sign = delta >= 0 ? '+' : '';
+  return `${sign}${delta.toFixed(1)}% vs ${label}`;
+}
+
 export class HudController {
   public readonly btnThrow = getEl<HTMLButtonElement>('btn-throw');
   public readonly btnBall = getEl<HTMLButtonElement>('btn-ball');
@@ -26,17 +40,27 @@ export class HudController {
   public readonly btnMask = getEl<HTMLButtonElement>('btn-mask');
   public readonly btnVoice = getEl<HTMLButtonElement>('btn-voice');
   public readonly btnScorecard = getEl<HTMLButtonElement>('btn-scorecard');
+  public readonly btnLeaderboard = getEl<HTMLButtonElement>('btn-leaderboard');
   public readonly btnCloseScorecard = getEl<HTMLButtonElement>('btn-close-scorecard');
+  public readonly btnCloseLeaderboard = getEl<HTMLButtonElement>('btn-close-leaderboard');
   public readonly btnMute = getEl<HTMLButtonElement>('btn-mute');
   public readonly btnReset = getEl<HTMLButtonElement>('btn-reset');
   public readonly btnIgnoreCrowd = getEl<HTMLButtonElement>('btn-ignore-crowd');
   public readonly btnEjectFan = getEl<HTMLButtonElement>('btn-eject-fan');
+
+  public readonly lbSubmitForm = getEl<HTMLFormElement>('lb-submit-form');
+  public readonly lbNameInput = getEl<HTMLInputElement>('lb-name-input');
+  public readonly btnLbSubmit = getEl<HTMLButtonElement>('btn-lb-submit');
+  public readonly btnPlayAgain = getEl<HTMLButtonElement>('btn-play-again');
+  public readonly btnLbScorecard = getEl<HTMLButtonElement>('btn-lb-scorecard');
 
   private readonly phaseBadge = getEl<HTMLElement>('phase-badge');
   private readonly hudInning = getEl<HTMLElement>('hud-inning');
   private readonly hudBalls = getEl<HTMLElement>('hud-balls');
   private readonly hudStrikes = getEl<HTMLElement>('hud-strikes');
   private readonly hudOuts = getEl<HTMLElement>('hud-outs');
+  private readonly hudPitchProgress = getEl<HTMLElement>('hud-pitch-progress');
+  private readonly hudPitchBar = getEl<HTMLElement>('hud-pitch-bar');
   private readonly hudAcc = getEl<HTMLElement>('hud-acc');
   private readonly hudCalls = getEl<HTMLElement>('hud-calls');
   private readonly hudBorderAcc = getEl<HTMLElement>('hud-border-acc');
@@ -63,11 +87,28 @@ export class HudController {
 
   private readonly scorecardModal = getEl<HTMLElement>('scorecard-modal');
   private readonly scorecardCanvas = getEl<HTMLCanvasElement>('scorecardCanvas');
+  private readonly leaderboardModal = getEl<HTMLElement>('leaderboard-modal');
+  private readonly lbEyebrow = getEl<HTMLElement>('lb-eyebrow');
+  private readonly lbTitle = getEl<HTMLElement>('lb-title');
+  private readonly lbSummarySection = getEl<HTMLElement>('lb-summary-section');
+  private readonly lbSubmitStatus = getEl<HTMLElement>('lb-submit-status');
+  private readonly lbSourceBadge = getEl<HTMLElement>('lb-source-badge');
+  private readonly lbTbody = getEl<HTMLElement>('lb-tbody');
+
   private readonly iconSoundOn = getEl<HTMLElement>('icon-sound-on');
   private readonly iconSoundOff = getEl<HTMLElement>('icon-sound-off');
 
   public isScorecardOpen(): boolean {
     return !this.scorecardModal.classList.contains('hidden');
+  }
+
+  public isLeaderboardOpen(): boolean {
+    return !this.leaderboardModal.classList.contains('hidden');
+  }
+
+  public isTextInputFocused(): boolean {
+    const active = document.activeElement;
+    return active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement;
   }
 
   public setMutedIcon(muted: boolean): void {
@@ -90,8 +131,15 @@ export class HudController {
     this.renderDots(this.hudStrikes, state.strikes, 2, 'dot-strike');
     this.renderDots(this.hudOuts, state.outs, 2, 'dot-out');
 
-    const acc = state.totalCalls > 0 ? `${Math.round((state.correctCalls / state.totalCalls) * 100)}%` : '—';
-    const bAcc = state.borderTotal > 0 ? `${Math.round((state.borderCorrect / state.borderTotal) * 100)}%` : '—';
+    this.hudPitchProgress.textContent = `PITCH ${state.totalCalls} / ${MAX_PITCHES}`;
+    this.hudPitchBar.style.width = `${Math.min(100, (state.totalCalls / MAX_PITCHES) * 100)}%`;
+
+    const acc =
+      state.totalCalls > 0
+        ? `${((state.correctCalls / state.totalCalls) * 100).toFixed(1)}%`
+        : '—';
+    const bAcc =
+      state.borderTotal > 0 ? `${Math.round((state.borderCorrect / state.borderTotal) * 100)}%` : '—';
     this.hudAcc.textContent = acc;
     this.hudCalls.textContent = `${state.correctCalls} / ${state.totalCalls} calls`;
     this.hudBorderAcc.textContent = bAcc;
@@ -110,7 +158,7 @@ export class HudController {
     this.btnBall.classList.remove('pulse-ring');
     this.btnStrike.classList.remove('pulse-ring');
 
-    const showThrow = state.phase === 'IDLE' || state.phase === 'RESULT';
+    const showThrow = (state.phase === 'IDLE' || state.phase === 'RESULT') && !state.gameComplete;
     const showCall = state.phase === 'AWAITING_CALL';
     this.btnThrow.classList.toggle('hidden', !showThrow);
     this.btnBall.classList.toggle('hidden', !showCall);
@@ -129,7 +177,8 @@ export class HudController {
       RESULT: 'PITCH COMPLETE',
       REPLAY: 'SLOW-MO REPLAY',
       HECKLE_SPOTLIGHT: 'CROWD ERUPTS!',
-      EJECTING: 'EJECTION!'
+      EJECTING: 'EJECTION!',
+      GAME_OVER: 'FINAL (30 PITCHES)'
     };
     this.phaseBadge.textContent = badgeMap[state.phase];
 
@@ -160,7 +209,9 @@ export class HudController {
     this.vcTelemetry.textContent = `${p.mph} MPH • ${p.rpm} RPM`;
 
     let bannerText: string;
-    if (outcome.isStrikeout) {
+    if (outcome.gameComplete) {
+      bannerText = `FINAL PITCH (30/30) • ${outcome.isCorrect ? 'CORRECT' : `MISSED (TRUE ${trueLabel})`}`;
+    } else if (outcome.isStrikeout) {
       bannerText = outcome.isCorrect
         ? 'STRIKE THREE! PUNCHED HIM OUT!'
         : `MISSED • STRIKEOUT CALLED (TRUE: ${trueLabel})`;
@@ -215,11 +266,11 @@ export class HudController {
     this.scorecardModal.classList.remove('hidden');
     const m = computeScorecardMetrics(state);
 
-    getEl('sc-overall').textContent = m.overallPct !== null ? `${m.overallPct}%` : '—';
+    getEl('sc-overall').textContent = m.overallPct !== null ? `${m.overallPct.toFixed(1)}%` : '—';
     getEl('sc-grade').textContent = m.grade;
     getEl('sc-strike-acc').textContent = m.trueStrikePct !== null ? `${m.trueStrikePct}%` : '—';
     getEl('sc-ball-acc').textContent = m.trueBallPct !== null ? `${m.trueBallPct}%` : '—';
-    getEl('sc-total').textContent = String(m.total);
+    getEl('sc-total').textContent = `${m.total} / ${MAX_PITCHES}`;
     getEl('sc-border').textContent = m.borderPct !== null ? `${m.borderPct}%` : '—';
     getEl('sc-called-strike').textContent = m.calledStrikePct !== null ? `${m.calledStrikePct}%` : '—';
     getEl('sc-best-streak').textContent = String(state.bestStreak);
@@ -230,6 +281,132 @@ export class HudController {
 
   public closeScorecard(): void {
     this.scorecardModal.classList.add('hidden');
+  }
+
+  public openLeaderboardModal(state: GameState, showFinalSummary: boolean): void {
+    this.leaderboardModal.classList.remove('hidden');
+
+    if (showFinalSummary && state.gameComplete) {
+      this.lbEyebrow.textContent = '30-PITCH GAME COMPLETE • FINAL REPORT';
+      this.lbTitle.textContent = 'Final Score & Global Leaderboard';
+      this.lbSummarySection.classList.remove('hidden');
+
+      const accPct = Number(((state.correctCalls / MAX_PITCHES) * 100).toFixed(1));
+      const cmp = computeBenchmarkComparison(accPct);
+
+      getEl('lb-verdict-title').textContent = cmp.verdictTitle;
+      getEl('lb-verdict-copy').textContent = cmp.verdictCopy;
+
+      getEl('cmp-you-pct').textContent = `${accPct.toFixed(1)}%`;
+      getEl('cmp-you-sub').textContent = `${state.correctCalls} / ${MAX_PITCHES} correct`;
+      getEl('cmp-bar-you').style.width = `${Math.max(4, Math.min(100, accPct))}%`;
+
+      const mlbDeltaEl = getEl('cmp-delta-mlb');
+      mlbDeltaEl.textContent = formatDelta(cmp.deltaVsMlb, `MLB (${MLB_AVERAGE_PCT.toFixed(1)}%)`);
+      mlbDeltaEl.className = `cmp-delta tabular ${cmp.beatMlb ? 'text-emerald' : 'text-rose'}`;
+
+      const angelDeltaEl = getEl('cmp-delta-angel');
+      angelDeltaEl.textContent = formatDelta(
+        cmp.deltaVsAngel,
+        `Angel (${ANGEL_HERNANDEZ_PCT.toFixed(1)}%)`
+      );
+      angelDeltaEl.className = `cmp-delta tabular ${cmp.beatAngel ? 'text-emerald' : 'text-rose'}`;
+
+      if (!state.scoreSubmitted) {
+        this.lbSubmitForm.classList.remove('hidden');
+        this.btnLbSubmit.disabled = false;
+        this.btnLbSubmit.textContent = 'SAVE SCORE';
+        this.lbSubmitStatus.classList.add('hidden');
+        if (!this.lbNameInput.value) {
+          this.lbNameInput.value = getSavedPlayerName();
+        }
+        window.setTimeout(() => this.lbNameInput.focus(), 60);
+      } else {
+        this.lbSubmitForm.classList.remove('hidden');
+        this.btnLbSubmit.disabled = true;
+        this.btnLbSubmit.textContent = 'SAVED ✓';
+      }
+    } else {
+      this.lbEyebrow.textContent = 'ALL-TIME 30-PITCH RANKINGS';
+      this.lbTitle.textContent = 'Global Leaderboard';
+      this.lbSummarySection.classList.add('hidden');
+    }
+  }
+
+  public closeLeaderboardModal(): void {
+    this.leaderboardModal.classList.add('hidden');
+  }
+
+  public setLeaderboardLoading(): void {
+    this.lbSourceBadge.textContent = 'SYNCING...';
+    this.lbTbody.innerHTML = '<tr><td colspan="6" class="lb-empty">Loading permanent global scores...</td></tr>';
+  }
+
+  public setSubmitStatus(text: string, isError = false): void {
+    this.lbSubmitStatus.textContent = text;
+    this.lbSubmitStatus.className = `lb-submit-status ${isError ? 'text-rose' : 'text-emerald'}`;
+  }
+
+  public renderLeaderboardEntries(
+    entries: LeaderboardEntry[],
+    source: 'cloud' | 'local',
+    highlightId?: string
+  ): void {
+    this.lbSourceBadge.textContent = source === 'cloud' ? 'LIVE GLOBAL CLOUD' : 'OFFLINE CACHE';
+    this.lbSourceBadge.className = `lb-source-badge ${source === 'cloud' ? 'badge-cloud' : 'badge-local'}`;
+
+    if (entries.length === 0) {
+      this.lbTbody.innerHTML =
+        '<tr><td colspan="6" class="lb-empty">No 30-pitch scores yet — complete a game to claim #1!</td></tr>';
+      return;
+    }
+
+    const fragment = document.createDocumentFragment();
+    entries.slice(0, 50).forEach((entry, idx) => {
+      const tr = document.createElement('tr');
+      if (highlightId && entry.id === highlightId) {
+        tr.className = 'lb-row-highlight';
+      }
+
+      const rank = idx + 1;
+      const medal = rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : String(rank);
+
+      const tdRank = document.createElement('td');
+      tdRank.className = 'tabular lb-rank';
+      tdRank.textContent = medal;
+
+      const tdName = document.createElement('td');
+      tdName.className = 'lb-name';
+      tdName.textContent = entry.name;
+
+      const tdAcc = document.createElement('td');
+      tdAcc.className = `align-right tabular lb-acc ${
+        entry.accuracyPct >= MLB_AVERAGE_PCT
+          ? 'text-emerald'
+          : entry.accuracyPct >= ANGEL_HERNANDEZ_PCT
+            ? 'text-gold'
+            : 'text-rose'
+      }`;
+      tdAcc.textContent = `${entry.accuracyPct.toFixed(1)}%`;
+
+      const tdScore = document.createElement('td');
+      tdScore.className = 'align-right tabular';
+      tdScore.textContent = `${entry.correctCalls}/${entry.totalCalls}`;
+
+      const tdShadow = document.createElement('td');
+      tdShadow.className = 'align-right tabular';
+      tdShadow.textContent = entry.borderlinePct !== null ? `${entry.borderlinePct}%` : '—';
+
+      const tdStreak = document.createElement('td');
+      tdStreak.className = 'align-right tabular';
+      tdStreak.textContent = String(entry.bestStreak);
+
+      tr.append(tdRank, tdName, tdAcc, tdScore, tdShadow, tdStreak);
+      fragment.appendChild(tr);
+    });
+
+    this.lbTbody.innerHTML = '';
+    this.lbTbody.appendChild(fragment);
   }
 
   public redrawAuxCanvases(state: GameState): void {
