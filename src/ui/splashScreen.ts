@@ -19,18 +19,15 @@ export class SplashScreenController {
   private readonly statusEl: HTMLElement;
   private readonly startBtn: HTMLButtonElement;
   private readonly skipBtn: HTMLButtonElement;
-  private readonly musicBtn: HTMLButtonElement;
-  private readonly audioPromptBtn: HTMLButtonElement;
 
   private readonly fanfareSynth = new RetroFunkSynth();
   private active = true;
-  private muted = false;
   private finishedLoading = false;
   private rafId: number | null = null;
   private startTs = 0;
   private onComplete: () => void;
 
-  private readonly handleUnlockGesture: () => void;
+  private readonly handleSilentAutoplayRetry: () => void;
 
   constructor(onComplete: () => void) {
     this.onComplete = onComplete;
@@ -42,21 +39,20 @@ export class SplashScreenController {
     this.statusEl = this.requireEl('splash-status');
     this.startBtn = this.requireEl('btn-splash-start') as HTMLButtonElement;
     this.skipBtn = this.requireEl('btn-splash-skip') as HTMLButtonElement;
-    this.musicBtn = this.requireEl('btn-splash-music') as HTMLButtonElement;
-    this.audioPromptBtn = this.requireEl('splash-audio-prompt') as HTMLButtonElement;
 
-    this.bgmEl.volume = 0.78;
+    this.bgmEl.volume = 0.82;
     this.bgmEl.loop = true;
+    this.bgmEl.muted = false;
 
-    this.handleUnlockGesture = () => {
-      if (!this.active || this.muted) return;
+    this.handleSilentAutoplayRetry = () => {
+      if (!this.active) return;
       if (this.bgmEl.paused) {
         this.attemptPlay();
       }
     };
 
-    this.bgmEl.addEventListener('playing', () => this.updateMusicUI());
-    this.bgmEl.addEventListener('pause', () => this.updateMusicUI());
+    this.bgmEl.addEventListener('canplay', this.handleSilentAutoplayRetry, { once: true });
+    this.bgmEl.addEventListener('loadeddata', this.handleSilentAutoplayRetry, { once: true });
 
     this.bindEvents();
     this.begin();
@@ -72,70 +68,23 @@ export class SplashScreenController {
     return this.active;
   }
 
-  private isPlaying(): boolean {
-    return !this.muted && !this.bgmEl.paused && !this.bgmEl.ended;
-  }
-
-  private updateMusicUI(): void {
-    if (this.muted) {
-      this.musicBtn.textContent = '♪ MUSIC: OFF';
-      this.musicBtn.classList.remove('music-playing');
-      this.audioPromptBtn.classList.add('hidden');
-      return;
-    }
-
-    if (this.isPlaying()) {
-      this.musicBtn.textContent = '♫ MUSIC: ON';
-      this.musicBtn.classList.add('music-playing');
-      this.audioPromptBtn.classList.add('hidden');
-    } else {
-      this.musicBtn.textContent = '♪ MUSIC: ON';
-      this.musicBtn.classList.remove('music-playing');
-      this.audioPromptBtn.classList.remove('hidden');
-    }
-  }
-
   private attemptPlay(): void {
-    if (!this.active || this.muted) return;
+    if (!this.active) return;
     this.bgmEl.muted = false;
     const playPromise = this.bgmEl.play();
-    if (playPromise && typeof playPromise.then === 'function') {
-      playPromise
-        .then(() => {
-          this.updateMusicUI();
-        })
-        .catch(() => {
-          // Browser autoplay policy requires first user gesture; show prompt and auto-start on first tap/key
-          this.updateMusicUI();
-        });
-    } else {
-      this.updateMusicUI();
+    if (playPromise && typeof playPromise.catch === 'function') {
+      playPromise.catch(() => {
+        // Silently retry on first interaction if browser policy deferred initial unmuted playback
+      });
     }
   }
 
   private bindEvents(): void {
-    window.addEventListener('pointerdown', this.handleUnlockGesture, { capture: true });
-    window.addEventListener('mousedown', this.handleUnlockGesture, { capture: true });
-    window.addEventListener('touchstart', this.handleUnlockGesture, { capture: true });
-    window.addEventListener('keydown', this.handleUnlockGesture, { capture: true });
-
-    this.audioPromptBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.muted = false;
-      this.attemptPlay();
-    });
-
-    this.musicBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (!this.isPlaying()) {
-        this.muted = false;
-        this.attemptPlay();
-      } else {
-        this.muted = true;
-        this.bgmEl.pause();
-        this.updateMusicUI();
-      }
-    });
+    // Silent autoplay fallback hooks if the browser temporarily holds audio until first touch/key
+    window.addEventListener('pointerdown', this.handleSilentAutoplayRetry, { capture: true });
+    window.addEventListener('touchstart', this.handleSilentAutoplayRetry, { capture: true });
+    window.addEventListener('mousedown', this.handleSilentAutoplayRetry, { capture: true });
+    window.addEventListener('keydown', this.handleSilentAutoplayRetry, { capture: true });
 
     this.startBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -160,7 +109,7 @@ export class SplashScreenController {
   }
 
   private begin(): void {
-    // Attempt immediate autoplay right as the splash screen mounts
+    // Always autoplay immediately on load
     this.attemptPlay();
 
     this.startTs = performance.now();
@@ -196,10 +145,10 @@ export class SplashScreenController {
     if (!this.active) return;
     this.active = false;
 
-    window.removeEventListener('pointerdown', this.handleUnlockGesture, { capture: true });
-    window.removeEventListener('mousedown', this.handleUnlockGesture, { capture: true });
-    window.removeEventListener('touchstart', this.handleUnlockGesture, { capture: true });
-    window.removeEventListener('keydown', this.handleUnlockGesture, { capture: true });
+    window.removeEventListener('pointerdown', this.handleSilentAutoplayRetry, { capture: true });
+    window.removeEventListener('touchstart', this.handleSilentAutoplayRetry, { capture: true });
+    window.removeEventListener('mousedown', this.handleSilentAutoplayRetry, { capture: true });
+    window.removeEventListener('keydown', this.handleSilentAutoplayRetry, { capture: true });
 
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
@@ -209,12 +158,8 @@ export class SplashScreenController {
     this.bgmEl.pause();
     this.bgmEl.currentTime = 0;
 
-    if (!this.muted) {
-      this.fanfareSynth.start();
-      this.fanfareSynth.playStartFanfareAndStop();
-    } else {
-      this.fanfareSynth.dispose();
-    }
+    this.fanfareSynth.start();
+    this.fanfareSynth.playStartFanfareAndStop();
 
     this.root.classList.add('splash-exit');
     this.onComplete();
